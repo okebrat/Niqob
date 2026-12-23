@@ -128,7 +128,7 @@ def tg_save(body):
     if not re.fullmatch(r"-?\d{1,20}|@[A-Za-z0-9_]{4,32}", chat):
         raise ValueError("Chat ID noto'g'ri")
     cfg = {"token": token, "chat": chat}
-    if not notify(L("Domen proxy panel: test xabari", "Domain proxy panel: test message", "Панель прокси доменов: тестовое сообщение"), cfg):
+    if not notify(L("Niqob: Proxy panel — test xabari", "Niqob: Proxy panel — test message", "Niqob: Proxy panel — тестовое сообщение"), cfg):
         raise ValueError("Xabar yuborilmadi. Token va chat ID ni tekshiring")
     tg_write(cfg)
 
@@ -136,12 +136,12 @@ def track(name, online):
     s = alerts.setdefault(name, {"fails": 0, "down": False})
     if online:
         s["fails"] = 0
-        if s["down"] and notify(L(f"✅ {name} yana ishlayapti", f"✅ {name} is back online", f"✅ {name} снова работает")):
+        if s["down"] and notify(L(f"✅ Niqob: {name} yana ishlayapti", f"✅ Niqob: {name} is back online", f"✅ Niqob: {name} снова работает")):
             s["down"] = False
     else:
         s["fails"] += 1
         if s["fails"] >= 2 and not s["down"]:       # bitta tasodifiy xato uchun xabar yo'q
-            s["down"] = notify(L(f"🔴 {name} javob bermayapti", f"🔴 {name} is not responding", f"🔴 {name} не отвечает"))
+            s["down"] = notify(L(f"🔴 Niqob: {name} javob bermayapti", f"🔴 Niqob: {name} is not responding", f"🔴 Niqob: {name} не отвечает"))
 
 def server_ip():
     if os.getenv("SERVER_IP"):
@@ -194,9 +194,9 @@ def expiry_loop():
             path = CERTS / name / "fullchain.pem"    # faqat o'z sertifikatlari; qolganini Caddy yangilaydi
             try:
                 if d["ssl"] and path.exists() and "will not expire" not in openssl("-in", str(path), "-checkend", str(14 * 86400)):
-                    notify(L(f"⚠️ {name}: SSL muddati 14 kundan kam qoldi yoki tugagan",
-                             f"⚠️ {name}: SSL expires within 14 days or has expired",
-                             f"⚠️ {name}: SSL истекает менее чем через 14 дней или уже истёк"))
+                    notify(L(f"⚠️ Niqob: {name}: SSL muddati 14 kundan kam qoldi yoki tugagan",
+                             f"⚠️ Niqob: {name}: SSL expires within 14 days or has expired",
+                             f"⚠️ Niqob: {name}: SSL истекает менее чем через 14 дней или уже истёк"))
             except Exception as e:
                 print("SSL tekshiruvi xatosi:", e, file=sys.stderr)
         time.sleep(86400)
@@ -563,9 +563,9 @@ class Handler(BaseHTTPRequestHandler):
             count += 1
             fails[ip] = (0, time.monotonic() + 900) if count >= 5 else (count, 0)
             if count >= 5:
-                threading.Thread(target=notify, args=(L(f"Panel: {ip} dan 5 marta xato kirish, 15 daqiqaga bloklandi",
-                                                  f"Panel: 5 failed logins from {ip}, blocked for 15 minutes",
-                                                  f"Панель: 5 неудачных входов с {ip}, блокировка на 15 минут"),), daemon=True).start()
+                threading.Thread(target=notify, args=(L(f"Niqob: {ip} dan 5 marta xato kirish, 15 daqiqaga bloklandi",
+                                                  f"Niqob: 5 failed logins from {ip}, blocked for 15 minutes",
+                                                  f"Niqob: 5 неудачных входов с {ip}, блокировка на 15 минут"),), daemon=True).start()
             time.sleep(1)
             return self.send(401, {"error": "Wrong login or password"})
         fails.pop(ip, None)
