@@ -243,6 +243,35 @@ def cert_info(name):
     raw = openssl("-in", str(CERTS / name / "fullchain.pem"), "-enddate").strip().split("=", 1)[-1]
     return datetime.fromtimestamp(ssl.cert_time_to_seconds(raw)).strftime("%d.%m.%Y")
 
+certs = {}                # domen -> (tekshirilgan vaqt, sertifikat tugash vaqti yoki None)
+
+def live_expiry(name, addr=("127.0.0.1", 443)):
+    """Caddy hozir shu domenga berayotgan sertifikatning tugash vaqti; yaroqli sertifikat bo'lmasa None."""
+    try:
+        with socket.create_connection(addr, timeout=5) as raw:
+            with ssl.create_default_context().wrap_socket(raw, server_hostname=name) as s:
+                return ssl.cert_time_to_seconds(s.getpeercert()["notAfter"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+def ssl_days(name, d):
+    """Qolgan kunlar. None: hali tekshirilmagan, -1: sertifikat yo'q yoki yaroqsiz."""
+    if not d["ssl"] or name not in certs:
+        return None
+    until = certs[name][1]
+    return -1 if until is None else max(-1, int((until - time.time()) // 86400))
+
+def cert_loop():
+    while True:
+        for name, d in list(domains.items()):
+            if not d["ssl"]:
+                certs.pop(name, None)
+                continue
+            at, until = certs.get(name, (float("-inf"), None))
+            if time.monotonic() - at >= (3600 if until else 30):     # yangi domenda tez-tez, keyin soatda bir
+                certs[name] = (time.monotonic(), None if DRY else live_expiry(name))
+        time.sleep(5)
+
 def anubis_up():
     if DRY:
         return True
@@ -380,6 +409,7 @@ def apply(name, d):
             raise ValueError(f"Sertifikatingiz www.{name} ni qamramaydi")
         share_with_caddy(name)
     write_conf(name, render(name, d))
+    certs.pop(name, None)
 
 def check(name, d):
     start = time.time()
@@ -626,6 +656,8 @@ class Handler(BaseHTTPRequestHandler):
             if name not in domains:
                 return self.send(404, {"error": "Topilmadi"})
             self.send(200, stats.detail(name))
+        elif self.path == "/api/server":
+            self.send(200, {"ip": server_ip()})
         elif self.path == "/api/version":
             self.send(200, {"current": version()[:7]})
         elif self.path == "/api/update-check":
@@ -638,7 +670,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"token_set": bool(cfg["token"]), "chat": cfg["chat"]})
         elif self.path == "/api/domains":
             self.send(200, [{"domain": n, **d, "mon": d.get("mon", True), "interval": d.get("interval", 30),
-                             "monitor": monitor.get(n) if d.get("mon", True) else None, "custom": cert_info(n), "stats": stats.summary(n) if d.get("stats", True) else None} for n, d in list(domains.items())])
+                             "monitor": monitor.get(n) if d.get("mon", True) else None, "custom": cert_info(n), "ssl_days": ssl_days(n, d), "stats": stats.summary(n) if d.get("stats", True) else None} for n, d in list(domains.items())])
         else:
             self.send(404, {"error": "Topilmadi"})
 
@@ -702,4 +734,5 @@ if __name__ == "__main__":
     threading.Thread(target=monitor_loop, daemon=True).start()
     threading.Thread(target=expiry_loop, daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()
+    threading.Thread(target=cert_loop, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", int(os.getenv("PANEL_PORT", 8088))), Handler).serve_forever()

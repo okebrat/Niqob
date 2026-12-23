@@ -56,6 +56,8 @@ apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.g
 1. Point the domain's DNS A record to the **panel server** IP.
 2. Enter the domain, origin IP, port and SSL in the panel.
 
+The **Guide** button in the panel shows these steps with ready-to-copy real visitor IP settings for Nginx, Apache and Caddy, and UFW rules that close the origin to everyone but the panel.
+
 The **HTTP · 80** / **HTTPS · 443** buttons fill in the port; type another one if the origin uses it. Ports 443/8443 connect to the origin over HTTPS (its certificate is not verified), all others over HTTP. Uploads are limited to 100 MB per request.
 
 While you type the domain, the panel shows whether its DNS points to this server or to Cloudflare. Tick the `www` box to redirect `www.domain` to the domain (it needs its own DNS record; also available later on the domain row).
@@ -90,6 +92,8 @@ Choose it in the panel; the browser remembers it. Telegram messages use the lang
 Edit `PANEL_PASSWORD` in `/etc/domain-panel.env`, then `sudo systemctl restart domain-panel`.
 
 ## SSL
+The domain list shows how many days the certificate has left (yellow under 14 days), or that there is no valid certificate yet. It is read from the certificate the panel server is serving, checked hourly.
+
 Caddy obtains and renews certificates itself. If one is not issued, the panel shows no error: check `journalctl -u caddy`.
 
 If the DNS is pointed late, Caddy keeps retrying for up to 30 days with growing pauses. To get the certificate at once (or after 30 days), run `sudo systemctl restart caddy`.
