@@ -52,7 +52,7 @@ Ports 443/8443 connect to the origin over HTTPS, all others over HTTP.
 ## Cloudflare
 If the domain is proxied by Cloudflare (orange cloud), tick "Behind Cloudflare" (the panel also detects it and asks), or press `CF` on the domain row.
 Then `X-Real-IP` and `X-Forwarded-For` carry the real visitor IP, trusted only for requests coming from official Cloudflare ranges (refreshed daily).
-In Cloudflare set SSL/TLS mode to **Full (strict)**; "Flexible" causes a redirect loop. Your site must read `X-Real-IP` to use it.
+Turn **SSL on** for the domain in the panel (or upload your own certificate, e.g. a Cloudflare Origin certificate), then in Cloudflare set SSL/TLS mode to **Full (strict)**; "Flexible" causes a redirect loop. Your site must read `X-Real-IP` to use it.
 
 ## Hide the origin IP
 - On the origin, allow the web port only from the panel server IP (firewall).
