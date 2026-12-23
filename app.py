@@ -238,6 +238,21 @@ def cf_ranges(refresh=False):
                 raise ValueError("Cloudflare IP ro'yxati olinmadi")
     return CF_FILE.read_text().split()
 
+OWN_IP = "Origin IP panel serverining o'ziga tegishli. Sayt turgan serverning IP manzilini yozing."
+
+def is_own_ip(ip):
+    """Panel o'ziga proksi qilsa, so'rov cheksiz aylanadi (502)."""
+    addr = ipaddress.ip_address(ip)
+    addr = getattr(addr, "ipv4_mapped", None) or addr
+    if addr.is_loopback or addr.is_unspecified:
+        return True
+    try:    # faqat shu serverga tegishli manzilga bind qilib bo'ladi
+        with socket.socket(socket.AF_INET6 if addr.version == 6 else socket.AF_INET) as s:
+            s.bind((str(addr), 0))
+        return True
+    except OSError:
+        return False
+
 def proxy(name, d, headers, matcher=""):
     ip = f"[{d['ip']}]" if ":" in d["ip"] else d["ip"]
     https = d["port"] in (443, 8443)
@@ -346,6 +361,8 @@ def add(body):
         raise ValueError("IP manzil noto'g'ri")
     if "%" in ip:
         raise ValueError("IP manzil noto'g'ri")
+    if is_own_ip(ip):
+        raise ValueError(OWN_IP)
     try:
         port = int(body.get("port", 80))
     except (TypeError, ValueError):
