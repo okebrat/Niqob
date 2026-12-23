@@ -5,6 +5,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import stats
+
 BASE = Path(__file__).resolve().parent
 DATA = Path(os.getenv("DATA_FILE", BASE / "domains.json"))
 CONF_DIR = Path(os.getenv("CADDY_CONF_DIR", "/etc/caddy/panel"))
@@ -263,6 +265,7 @@ def proxy(name, d, headers, matcher=""):
     return out + "\t}\n"
 
 def render(name, d):
+    stats.prepare(name)
     address = name if d["ssl"] else f"http://{name}"
     tls = f"\ttls {CERTS/name}/fullchain.pem {CERTS/name}/privkey.pem\n" if d["ssl"] and custom(name) else ""
     waf = d.get("waf") and d["ssl"] and not d["paused"]
@@ -287,7 +290,7 @@ def render(name, d):
         if waf:
             inner = ["X-Real-IP {header.X-Real-IP}", "X-Forwarded-For {header.X-Real-IP}", "X-Forwarded-Proto https"]
             internal = f"http://{name}:{BACKEND_PORT} {{\n\tbind 127.0.0.1\n{proxy(name, d, inner)}}}\n"
-    out = f"{address} {{\n{tls}{body}}}\n"
+    out = f"{address} {{\n{tls}{stats.log_block(name)}{body}}}\n"
     if d.get("www"):
         scheme = "https" if d["ssl"] else "http"
         www = f"www.{name}" if d["ssl"] else f"http://www.{name}"
@@ -399,6 +402,7 @@ def action(body):
         write_conf(name, None)
         shutil.rmtree(CERTS / name, ignore_errors=True)
         del domains[name]
+        stats.forget(name)
         monitor.pop(name, None)
         alerts.pop(name, None)
     elif act == "monitor":
@@ -529,9 +533,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, dns_check(name))
             except ValueError as e:
                 self.send(400, {"error": str(e)})
+        elif self.path.startswith("/api/stats?"):
+            name = urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("domain", [""])[0]
+            if name not in domains:
+                return self.send(404, {"error": "Topilmadi"})
+            self.send(200, stats.detail(name))
         elif self.path == "/api/domains":
             self.send(200, [{"domain": n, **d, "mon": d.get("mon", True), "interval": d.get("interval", 30),
-                             "monitor": monitor.get(n) if d.get("mon", True) else None, "custom": cert_info(n)} for n, d in list(domains.items())])
+                             "monitor": monitor.get(n) if d.get("mon", True) else None, "custom": cert_info(n), "stats": stats.summary(n)} for n, d in list(domains.items())])
         else:
             self.send(404, {"error": "Topilmadi"})
 
@@ -567,10 +576,28 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
             self.send(400, {"error": str(e)})
 
+def stats_loop():
+    # yangilanishdan keyin eski domenlarga ham log yoqiladi (xato bo'lsa eski config qoladi)
+    with lock:
+        for name, d in list(domains.items()):
+            try:
+                path = CONF_DIR / f"dp-{name}.caddy"
+                if not path.exists() or path.read_text() != render(name, d):
+                    apply(name, d)
+            except Exception as e:
+                print(f"{name}: {e}", file=sys.stderr)
+    while True:
+        try:
+            stats.collect(domains)
+        except Exception as e:
+            print("stats:", e, file=sys.stderr)
+        time.sleep(15)
+
 if __name__ == "__main__":
     if len(PASSWORD) < 8:
         sys.exit("PANEL_PASSWORD must be at least 8 characters")
     CONF_DIR.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=monitor_loop, daemon=True).start()
     threading.Thread(target=expiry_loop, daemon=True).start()
+    threading.Thread(target=stats_loop, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", int(os.getenv("PANEL_PORT", 8088))), Handler).serve_forever()

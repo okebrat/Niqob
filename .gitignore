@@ -1,4 +1,6 @@
 domains.json
+stats.json
+logs/
 *.env
 certs/
 *.pem

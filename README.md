@@ -49,6 +49,10 @@ apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.g
 
 Ports 443/8443 connect to the origin over HTTPS, all others over HTTP.
 
+## Statistics
+Each domain shows today's requests, and `Statistics` gives the last 7 days: requests, traffic sent, unique IPs, 4xx/5xx errors (in the server's time zone).
+Caddy writes access logs to `/var/log/caddy/niqob/` (rotated, about 60 MB per domain at most); the panel keeps only totals and hashed IPs for the current day. Deleting a domain deletes its logs.
+
 ## Cloudflare
 If the domain is proxied by Cloudflare (orange cloud), tick "Behind Cloudflare" (the panel also detects it and asks), or press `CF` on the domain row.
 Then `X-Real-IP` and `X-Forwarded-For` carry the real visitor IP, trusted only for requests coming from official Cloudflare ranges (refreshed daily).
