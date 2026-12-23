@@ -33,7 +33,7 @@ def log_block(name):
 
 def add(s, line, cf):
     try:
-        e = json.loads(line)
+        e = json.loads(line.lstrip(b"\0"))   # bo'shatilgandan keyin boshida nollar qolishi mumkin
         when = datetime.fromtimestamp(float(e["ts"]))
         req, status = e["request"], int(e["status"])
         ip = (cf and req.get("headers", {}).get("Cf-Connecting-Ip", [""])[0]) or req.get("client_ip") or req.get("remote_ip", "")
@@ -119,5 +119,9 @@ def detail(name):
 def forget(name):
     with lock:
         data.pop(name, None)
-        for path in [log_path(name), *LOG_DIR.glob(f"{name}-*.log*")]:
+        for path in LOG_DIR.glob(f"{name}-*.log*"):
             path.unlink(missing_ok=True)
+        # Joriy log o'chirilmaydi, faqat bo'shatiladi: Caddy uni reload'dan keyin ham
+        # ochiq tutadi va o'chirilgan faylga yozishda davom etib qoladi.
+        if log_path(name).exists():
+            os.truncate(log_path(name), 0)
