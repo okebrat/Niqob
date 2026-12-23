@@ -33,6 +33,7 @@ apt-get install -y -o Dpkg::Options::=--force-confold caddy
 dpkg --compare-versions "$(dpkg-query -W -f='${Version}' caddy)" ge 2.10 || { echo "Caddy 2.10+ was not installed"; exit 1; }
 
 install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/domain-panel/
+git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD > /opt/domain-panel/commit 2>/dev/null || rm -f /opt/domain-panel/commit
 
 cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak
 MAIL="$(awk '$1=="email"{print $2; exit}' /etc/caddy/Caddyfile)"

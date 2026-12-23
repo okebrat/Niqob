@@ -409,6 +409,26 @@ def monitor_loop():
                 threading.Thread(target=check, args=(name, d), daemon=True).start()
         time.sleep(1)
 
+REPO_API = "https://api.github.com/repos/okebrat/Niqob/commits/main"
+
+def version():
+    """update.sh/install.sh yozgan commit; noma'lum bo'lsa bo'sh."""
+    try:
+        return (BASE / "commit").read_text().strip()[:40]
+    except OSError:
+        return ""
+
+def check_update():
+    """Faqat tekshiradi: hech narsa yuklab olmaydi va o'rnatmaydi."""
+    req = urllib.request.Request(REPO_API, headers={"User-Agent": "niqob", "Accept": "application/vnd.github.sha"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            latest = r.read(100).decode().strip()
+    except Exception:
+        raise ValueError("GitHub bilan bog'lanib bo'lmadi")
+    current = version()
+    return {"current": current[:7], "latest": latest[:7], "new": current != latest}
+
 def origin(body):
     """Origin IP va portni tekshiradi."""
     try:
@@ -606,6 +626,13 @@ class Handler(BaseHTTPRequestHandler):
             if name not in domains:
                 return self.send(404, {"error": "Topilmadi"})
             self.send(200, stats.detail(name))
+        elif self.path == "/api/version":
+            self.send(200, {"current": version()[:7]})
+        elif self.path == "/api/update-check":
+            try:
+                self.send(200, check_update())
+            except ValueError as e:
+                self.send(400, {"error": str(e)})
         elif self.path == "/api/tg":        # tokenning o'zi brauzerga qaytarilmaydi
             cfg = tg_load()
             self.send(200, {"token_set": bool(cfg["token"]), "chat": cfg["chat"]})

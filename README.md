@@ -118,6 +118,8 @@ Behind Cloudflare, enable Cloudflare mode, otherwise the bot IP checks see Cloud
 ## Update
 `cd ~/Niqob && git pull && bash update.sh`
 
+At the bottom of the panel, `Check for updates` compares the installed version with GitHub and shows this command if there is a newer one. The panel never updates itself. A documentation-only change also counts as newer.
+
 There is no automatic migration from the earlier Nginx version: install on a clean server and add the domains again.
 
 ## Move to another server / backup
