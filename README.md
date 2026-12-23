@@ -39,7 +39,7 @@ apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.g
 `install.sh` publishes the panel at `https://SERVER_IP:8443` with a Let's Encrypt certificate for the IP address. It is valid for about 6 days and Caddy renews it automatically. No domain is needed. Later: `sudo bash public-panel.sh`.
 
 - Ports 80 and 8443 must be reachable. Caddy is upgraded to the official release (2.10+).
-- The password must be at least 12 characters. After 5 failed logins an IP is blocked for 15 minutes.
+- You sign in on the panel's own login page ("remember me" keeps you in for 30 days). The password must be at least 12 characters. After 5 failed logins an IP is blocked for 15 minutes.
 - If the server IP changes, run `public-panel.sh` again.
 - Prefer a private panel? Answer `n` and use `ssh -L 8088:127.0.0.1:8088 root@SERVER_IP`, then http://localhost:8088
 
@@ -97,7 +97,7 @@ The installer adds rules (refresh: `sudo domain-panel-bots`):
 Behind Cloudflare, enable Cloudflare mode, otherwise the bot IP checks see Cloudflare addresses.
 
 ## Update
-`git pull && sudo cp app.py index.html get-anubis.py install-anubis.sh update-bots.py /opt/domain-panel/ && sudo systemctl restart domain-panel`
+`cd ~/Niqob && git pull && bash update.sh`
 
 There is no automatic migration from the earlier Nginx version: install on a clean server and add the domains again.
 

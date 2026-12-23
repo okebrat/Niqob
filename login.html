@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Niqob: sign in</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:#0f172a;color:#f1f5f9;font:16px system-ui,sans-serif}
+form{width:100%;max-width:380px;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:28px}
+h1{margin:0 0 20px;text-align:center;font-size:28px}
+label{display:block;font-weight:600;margin:14px 0 8px}
+input[type=text],input[type=password]{width:100%;background:#0f172a;border:1px solid #334155;border-radius:10px;color:#fff;padding:14px;font:inherit}
+.pw{display:flex;gap:8px}
+button{border:0;border-radius:10px;color:#fff;font:inherit;cursor:pointer;background:#64748b;padding:12px 16px}
+#go{width:100%;background:#2f6fb8;margin-top:20px;padding:15px;font-weight:600}
+button:disabled{opacity:.5}
+.remember{font-weight:400}
+#err{color:#f87171;margin-top:14px;text-align:center;min-height:1.2em}
+select{display:block;margin:12px auto 0;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:8px;padding:6px;font:inherit}
+</style></head><body>
+<form id="f">
+ <h1>🎭 Niqob</h1>
+ <label for="user" data-t="user">Login</label>
+ <input type="text" id="user" name="username" value="admin" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+ <label for="password" data-t="password">Password</label>
+ <div class="pw"><input type="password" id="password" name="password" autocomplete="current-password" required><button type="button" id="eye" aria-label="show password">👁</button></div>
+ <label class="remember"><input type="checkbox" id="remember" checked> <span data-t="remember">Remember me for 30 days</span></label>
+ <button id="go" data-t="go">Sign in</button>
+ <div id="err" role="alert"></div>
+ <select id="lang" aria-label="Language"><option value="en">English</option><option value="uz">O'zbek</option><option value="ru">Русский</option></select>
+</form>
+<script>
+const $=id=>document.getElementById(id);
+const T={
+ en:{user:'Login',password:'Password',remember:'Remember me for 30 days',go:'Sign in',401:'Wrong login or password',429:'Too many attempts. Try again in 15 minutes.',net:'No connection to the panel'},
+ uz:{user:'Login',password:'Parol',remember:'30 kun eslab qolinsin',go:'Kirish',401:"Login yoki parol noto'g'ri",429:"Urinishlar ko'payib ketdi. 15 daqiqadan keyin urinib ko'ring.",net:"Panel bilan aloqa yo'q"},
+ ru:{user:'Логин',password:'Пароль',remember:'Запомнить на 30 дней',go:'Войти',401:'Неверный логин или пароль',429:'Слишком много попыток. Повторите через 15 минут.',net:'Нет связи с панелью'}};
+let lang;try{lang=localStorage.getItem('lang')}catch(e){}
+if(!T[lang])lang='en';
+function setLang(v){lang=v;try{localStorage.setItem('lang',v)}catch(e){}document.documentElement.lang=$('lang').value=v;
+ document.querySelectorAll('[data-t]').forEach(e=>e.textContent=T[v][e.dataset.t]);$('err').textContent=''}
+$('lang').onchange=e=>setLang(e.target.value);setLang(lang);
+$('eye').onclick=()=>{$('password').type=$('password').type==='password'?'text':'password'};
+$('f').onsubmit=async e=>{
+ e.preventDefault();$('go').disabled=true;$('err').textContent='';
+ try{
+  const r=await fetch('/api/login',{method:'POST',headers:{'X-Panel':'1','Content-Type':'application/json'},body:JSON.stringify({user:$('user').value,password:$('password').value,remember:$('remember').checked})});
+  if(r.ok){location.replace('/');return}
+  $('err').textContent=T[lang][r.status]||T[lang].net;
+ }catch(x){$('err').textContent=T[lang].net}
+ $('go').disabled=false;
+};
+</script></body></html>

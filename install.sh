@@ -16,7 +16,7 @@ if ss -ltnp | grep -E ':(80|443) ' | grep -v '"caddy"'; then
 fi
 apt-get update && apt-get install -y caddy python3 openssl
 install -d -m 700 /opt/domain-panel
-install -m 644 "$SRC"/{app.py,index.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/domain-panel/
+install -m 644 "$SRC"/{app.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/domain-panel/
 read -rsp "Panel password (at least 8 characters, letters and digits only): " PW; echo
 [[ "$PW" =~ ^[A-Za-z0-9]{8,}$ ]] || { echo "Password does not meet the rules"; exit 1; }
 read -rp "Email for SSL notices: " MAIL

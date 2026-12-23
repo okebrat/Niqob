@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Domen proxy panel: Caddy reverse proxy (avtomatik SSL). Faqat standart kutubxona."""
-import base64, hmac, http.client, ipaddress, json, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
+import hashlib, hmac, http.client, ipaddress, json, os, re, secrets, shutil, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,6 +32,26 @@ fails = {}       # parol taxmin qilishga qarshi: ip -> [urinishlar, blok tugash 
 alerts = {}      # domen -> {"fails": n, "down": bool}
 monitor = {}
 domains = json.loads(DATA.read_text()) if DATA.exists() else {}
+
+SESSIONS = DATA.parent / "sessions.json"     # faqat tokenlarning xeshi saqlanadi
+
+def token_key(token):
+    # parol o'zgarsa, barcha eski sessiyalar o'z-o'zidan bekor bo'ladi
+    return hmac.new(f"{USER}:{PASSWORD}".encode(), token.encode(), hashlib.sha256).hexdigest()
+
+def load_sessions():
+    try:
+        return {k: v for k, v in json.loads(SESSIONS.read_text()).items() if v > time.time()}
+    except (OSError, ValueError):
+        return {}
+
+sessions = load_sessions()
+
+def save_sessions():
+    for k in [k for k, v in list(sessions.items()) if v <= time.time()]:
+        sessions.pop(k, None)
+    SESSIONS.touch(mode=0o600)
+    SESSIONS.write_text(json.dumps(sessions))
 
 def save():
     tmp = DATA.with_suffix(".tmp")
@@ -430,43 +450,63 @@ def action(body):
     save()
 
 class Handler(BaseHTTPRequestHandler):
-    def send(self, code, data, ctype="application/json"):
+    def send(self, code, data, ctype="application/json", cookie=None):
         raw = data if isinstance(data, bytes) else json.dumps(data).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
-        if code == 401:
-            self.send_header("WWW-Authenticate", 'Basic realm="panel"')
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(raw)
 
+    def token(self):
+        for part in self.headers.get("Cookie", "").split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == "niqob_session":
+                return value
+        return ""
+
     def authed(self):
-        want = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
-        given = self.headers.get("Authorization", "")
+        token = self.token()
+        return bool(token) and sessions.get(token_key(token), 0) > time.time()
+
+    def cookie(self, value, max_age=None):
+        secure = "; Secure" if self.headers.get("X-Real-IP") else ""    # Caddy orqali = HTTPS
+        age = "" if max_age is None else f"; Max-Age={max_age}"
+        return f"niqob_session={value}; Path=/; HttpOnly; SameSite=Strict{secure}{age}"
+
+    def login(self, body):
         ip = self.headers.get("X-Real-IP") or self.client_address[0]   # Caddy bu headerni o'zi yozadi
         count, until = fails.get(ip, (0, 0))
         if until > time.monotonic():
-            self.send(429, {"error": "Too many failed logins. Try again in 15 minutes."})
-            return False
-        if hmac.compare_digest(given.encode(), want.encode()):
-            fails.pop(ip, None)
-            return True
-        if given:
+            return self.send(429, {"error": "Too many failed logins. Try again in 15 minutes."})
+        ok = hmac.compare_digest(str(body.get("user", "")).encode(), USER.encode())
+        ok &= hmac.compare_digest(str(body.get("password", "")).encode(), PASSWORD.encode())
+        if not ok:
             count += 1
             fails[ip] = (0, time.monotonic() + 900) if count >= 5 else (count, 0)
             if count >= 5:
                 threading.Thread(target=notify, args=(f"Panel: 5 failed logins from {ip}, blocked for 15 minutes",), daemon=True).start()
             time.sleep(1)
-        self.send(401, {"error": "Kirish talab qilinadi"})
-        return False
+            return self.send(401, {"error": "Wrong login or password"})
+        fails.pop(ip, None)
+        remember = bool(body.get("remember"))
+        token = secrets.token_urlsafe(32)
+        with lock:
+            sessions[token_key(token)] = time.time() + (30 * 86400 if remember else 12 * 3600)
+            save_sessions()
+        self.send(200, {"ok": True}, cookie=self.cookie(token, 30 * 86400 if remember else None))
 
     def do_GET(self):
-        if not self.authed(): return
         if self.path == "/":
-            self.send(200, (BASE / "index.html").read_bytes(), "text/html")
-        elif self.path.startswith("/api/dns?"):
+            page = "index.html" if self.authed() else "login.html"
+            return self.send(200, (BASE / page).read_bytes(), "text/html")
+        if not self.authed():
+            return self.send(401, {"error": "Kirish talab qilinadi"})
+        if self.path.startswith("/api/dns?"):
             name = urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("domain", [""])[0].strip().lower()
             try:
                 self.send(200, dns_check(name))
@@ -479,13 +519,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send(404, {"error": "Topilmadi"})
 
     def do_POST(self):
-        if not self.authed(): return
+        if self.path != "/api/login" and not self.authed():
+            return self.send(401, {"error": "Kirish talab qilinadi"})
         if self.headers.get("X-Panel") != "1":      # CSRF himoyasi
             return self.send(403, {"error": "Ruxsat yo'q"})
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 65536: raise ValueError("So'rov noto'g'ri")
             body = json.loads(self.rfile.read(size))
+            if self.path == "/api/login":
+                return self.login(body)
+            if self.path == "/api/logout":
+                with lock:
+                    sessions.pop(token_key(self.token()), None)
+                    save_sessions()
+                return self.send(200, {"ok": True}, cookie=self.cookie("", 0))
             if self.path == "/api/tgtest":
                 if not notify(L("Domen proxy panel: test xabari", "Domain proxy panel: test message", "Панель прокси доменов: тестовое сообщение")):
                     raise ValueError("Yuborilmadi. TG_TOKEN va TG_CHAT ni tekshiring")
