@@ -18,7 +18,7 @@ apt-get update && apt-get install -y caddy python3 openssl
 install -d -m 700 /opt/domain-panel
 install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/domain-panel/
 git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD > /opt/domain-panel/commit 2>/dev/null || rm -f /opt/domain-panel/commit
-read -rsp "Panel password (at least 8 characters, letters and digits only): " PW; echo
+read -rsp "Panel password (letters and digits only; 12+ for the public panel, 8+ for a private one): " PW; echo
 [[ "$PW" =~ ^[A-Za-z0-9]{8,}$ ]] || { echo "Password does not meet the rules"; exit 1; }
 read -rp "Email for SSL account (optional, press Enter to skip): " MAIL
 read -rp "Telegram message language (en, uz, ru) [en]: " LANGX

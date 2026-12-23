@@ -30,18 +30,19 @@ Interface: English (default), Uzbek, Russian.
 | CPU | 1 vCPU |
 | RAM | 512 MB (1 GB with Anubis) |
 | Disk | 5 GB |
-| Network | public IPv4, ports 80 and 443 open |
+| Network | public IPv4, ports 80, 443 and 8443 open (8443 is the panel) |
 | Access | root |
 
 CPU, RAM and disk figures are estimates, not measured. All traffic passes through this server, so size bandwidth and monthly traffic for your sites.
 
-## Install (clean Ubuntu/Debian VPS, ports 80 and 443 open)
+## Install (clean Ubuntu/Debian VPS, ports 80, 443 and 8443 open)
 1. As root, run:
 
 ```
 apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.git && cd Niqob && bash install.sh
 ```
 
+   The installer asks for a panel password: letters and digits only, **at least 12** for the public panel (8 if you keep it private). Remember it, it is not shown again.
 2. Open `https://SERVER_IP:8443` (login `admin`).
 
 ## Panel access
