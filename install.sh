@@ -19,7 +19,7 @@ install -d -m 700 /opt/domain-panel
 install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/domain-panel/
 read -rsp "Panel password (at least 8 characters, letters and digits only): " PW; echo
 [[ "$PW" =~ ^[A-Za-z0-9]{8,}$ ]] || { echo "Password does not meet the rules"; exit 1; }
-read -rp "Email for SSL notices: " MAIL
+read -rp "Email for SSL account (optional, press Enter to skip): " MAIL
 read -rp "Telegram message language (en, uz, ru) [en]: " LANGX
 [[ "$LANGX" =~ ^(uz|ru)$ ]] || LANGX=en
 read -rp "Install Anubis bot protection (WAF)? (y/n) [n]: " WANT_ANUBIS
