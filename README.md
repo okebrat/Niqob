@@ -56,6 +56,8 @@ apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.g
 1. Point the domain's DNS A record to the **panel server** IP.
 2. Enter the domain, origin IP, port and SSL in the panel.
 
+Only these two steps are required (plus deleting an AAAA record, if the domain has one). Real visitor IP settings on the origin are recommended; UFW and your own certificate are optional.
+
 The **Guide** button in the panel shows these steps with ready-to-copy real visitor IP settings for Nginx, Apache and Caddy, and UFW rules that close the origin to everyone but the panel.
 
 Pick **HTTP · 80** or **HTTPS · 443**; choose **Other** to type a different port. Ports 443/8443 connect to the origin over HTTPS (its certificate is not verified), all others over HTTP. Uploads are limited to 100 MB per request.
