@@ -88,7 +88,7 @@ Per domain: on/off and interval from 10 seconds to 1 hour (default 30 seconds).
 
 ## Telegram alerts
 1. Create a bot with @BotFather and send it /start.
-2. In the panel press `Telegram`, paste the token and press `Save and test`. The chat ID is detected automatically (enter it yourself for a group).
+2. In the panel press `Telegram`, paste the token and press `Connect`. The chat ID is detected automatically; enter it yourself only to send to a group or channel.
 
 The token is stored on the server in `/opt/domain-panel/telegram.json` (root only) and is never sent back to the browser. `TG_TOKEN` and `TG_CHAT` in `/etc/domain-panel.env` also work; settings saved in the panel take priority. Never share or commit the token.
 
