@@ -26,6 +26,7 @@ def L(uz, en, ru):
 lock = threading.Lock()
 anubis_lock = threading.Lock()
 ANUBIS_ENV = Path("/etc/anubis/panel.env")
+fails = {}       # parol taxmin qilishga qarshi: ip -> [urinishlar, blok tugash vaqti]
 alerts = {}      # domen -> {"fails": n, "down": bool}
 monitor = {}
 domains = json.loads(DATA.read_text()) if DATA.exists() else {}
@@ -386,9 +387,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def authed(self):
         want = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
-        if hmac.compare_digest(self.headers.get("Authorization", "").encode(), want.encode()):
+        given = self.headers.get("Authorization", "")
+        ip = self.headers.get("X-Real-IP") or self.client_address[0]   # Caddy bu headerni o'zi yozadi
+        count, until = fails.get(ip, (0, 0))
+        if until > time.monotonic():
+            self.send(429, {"error": "Too many failed logins. Try again in 15 minutes."})
+            return False
+        if hmac.compare_digest(given.encode(), want.encode()):
+            fails.pop(ip, None)
             return True
-        if self.headers.get("Authorization"):
+        if given:
+            count += 1
+            fails[ip] = (0, time.monotonic() + 900) if count >= 5 else (count, 0)
+            if count >= 5:
+                threading.Thread(target=notify, args=(f"Panel: 5 failed logins from {ip}, blocked for 15 minutes",), daemon=True).start()
             time.sleep(1)
         self.send(401, {"error": "Kirish talab qilinadi"})
         return False

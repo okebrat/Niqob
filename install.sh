@@ -23,6 +23,7 @@ read -rp "Email for SSL notices: " MAIL
 read -rp "Telegram message language (en, uz, ru) [en]: " LANGX
 [[ "$LANGX" =~ ^(uz|ru)$ ]] || LANGX=en
 read -rp "Install Anubis bot protection (WAF)? (y/n) [n]: " WANT_ANUBIS
+read -rp "Open the panel at https://SERVER_IP:8443 ? (y/n) [y]: " WANT_PUBLIC
 (umask 077; printf 'PANEL_PASSWORD=%s\nPANEL_LANG=%s\n' "$PW" "$LANGX" > /etc/domain-panel.env)
 install -d -m 755 /etc/caddy/panel
 install -d -m 750 -g caddy /etc/caddy/panel-certs
@@ -56,4 +57,11 @@ if [[ "$WANT_ANUBIS" =~ ^[Yy]$ ]]; then
     echo "Anubis was NOT fully installed (the panel works). See the Anubis section in README.md."
   fi
   rm -rf "$TMP"
+fi
+
+# panel over HTTPS on the server IP (otherwise: SSH tunnel only)
+if [[ ! "$WANT_PUBLIC" =~ ^[Nn]$ ]]; then
+  bash "$SRC/public-panel.sh" || echo "Public access was NOT set up. Run again: bash public-panel.sh"
+else
+  rm -f /etc/caddy/panel/00-admin.caddy; systemctl reload caddy
 fi
