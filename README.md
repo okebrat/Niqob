@@ -9,6 +9,10 @@ Interface: English (default), Uzbek, Russian.
 
 > **Status: early testing.** Not yet verified on a production server. Try it on a test server first.
 
+![Niqob panel](docs/panel.png)
+
+*Sample data.*
+
 ## Server requirements
 
 | | Minimum |
