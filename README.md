@@ -49,6 +49,11 @@ apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.g
 
 Ports 443/8443 connect to the origin over HTTPS, all others over HTTP.
 
+## Cloudflare
+If the domain is proxied by Cloudflare (orange cloud), tick "Behind Cloudflare" (the panel also detects it and asks), or press `CF` on the domain row.
+Then `X-Real-IP` and `X-Forwarded-For` carry the real visitor IP, trusted only for requests coming from official Cloudflare ranges (refreshed daily).
+In Cloudflare set SSL/TLS mode to **Full (strict)**; "Flexible" causes a redirect loop. Your site must read `X-Real-IP` to use it.
+
 ## Hide the origin IP
 - On the origin, allow the web port only from the panel server IP (firewall).
 - Remove other DNS records that still show the old IP (mail, ftp, etc.).
@@ -89,7 +94,7 @@ The installer adds rules (refresh: `sudo domain-panel-bots`):
 - Allowed after an IP check: Google, PageSpeed, Bing, OpenAI search.
 - Allowed by name only (can be spoofed): Yandex, DuckDuckGo, Apple, Claude search, Perplexity, social previews.
 
-If another proxy (e.g. Cloudflare) sits in front of the panel, IP checks fail until the real client IP is configured.
+Behind Cloudflare, enable Cloudflare mode, otherwise the bot IP checks see Cloudflare addresses.
 
 ## Update
 `git pull && sudo cp app.py index.html get-anubis.py install-anubis.sh update-bots.py /opt/domain-panel/ && sudo systemctl restart domain-panel`

@@ -25,6 +25,8 @@ def L(uz, en, ru):
     return {"uz": uz, "ru": ru}.get(PANEL_LANG, en)
 lock = threading.Lock()
 anubis_lock = threading.Lock()
+CF_FILE = DATA.parent / "cloudflare-ips.txt"
+CF_URLS = ("https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6")
 ANUBIS_ENV = Path("/etc/anubis/panel.env")
 fails = {}       # parol taxmin qilishga qarshi: ip -> [urinishlar, blok tugash vaqti]
 alerts = {}      # domen -> {"fails": n, "down": bool}
@@ -84,15 +86,35 @@ def dns_check(name):
     except OSError:
         ips = []
     mine = server_ip()
-    return {"ips": ips, "server": mine, "ok": ips == [mine]}
+    try:
+        nets = [ipaddress.ip_network(x) for x in cf_ranges()]
+        behind = any(ipaddress.ip_address(i) in n for i in ips for n in nets)
+    except ValueError:
+        behind = False
+    return {"ips": ips, "server": mine, "ok": ips == [mine], "cloudflare": behind}
 
 def covers(name, host):
     if not custom(name):
         return True                                   # sertifikatni Caddy o'zi oladi
     return "does match" in openssl("-in", str(CERTS / name / "fullchain.pem"), "-checkhost", host)
 
+def refresh_cloudflare():
+    """Kuniga bir marta: ro'yxat o'zgargan bo'lsa config'larni yangilaydi."""
+    if not any(d.get("cf") for d in domains.values()):
+        return
+    old = cf_ranges()
+    if cf_ranges(refresh=True) != old:
+        with lock:
+            for name, d in list(domains.items()):
+                if d.get("cf"):
+                    apply(name, d)
+
 def expiry_loop():
     while True:
+        try:
+            refresh_cloudflare()
+        except Exception as e:
+            print("Cloudflare:", e, file=sys.stderr)
         for name, d in list(domains.items()):
             path = CERTS / name / "fullchain.pem"    # faqat o'z sertifikatlari; qolganini Caddy yangilaydi
             try:
@@ -176,10 +198,30 @@ def install_anubis():
     finally:
         anubis_lock.release()
 
-def proxy(name, d, headers):
+def cf_fetch():
+    out = []
+    for url in CF_URLS:
+        req = urllib.request.Request(url, headers={"User-Agent": "niqob"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            out += [str(ipaddress.ip_network(x)) for x in r.read().decode().split()]
+    if not out:
+        raise ValueError("empty list")
+    return out
+
+def cf_ranges(refresh=False):
+    """Cloudflare IP ro'yxati (rasmiy manbadan, faylda saqlanadi)."""
+    if refresh or not CF_FILE.exists():
+        try:
+            CF_FILE.write_text("\n".join(cf_fetch()))
+        except Exception:
+            if not CF_FILE.exists():
+                raise ValueError("Cloudflare IP ro'yxati olinmadi")
+    return CF_FILE.read_text().split()
+
+def proxy(name, d, headers, matcher=""):
     ip = f"[{d['ip']}]" if ":" in d["ip"] else d["ip"]
     https = d["port"] in (443, 8443)
-    out = f"\treverse_proxy {'https' if https else 'http'}://{ip}:{d['port']} {{\n"
+    out = f"\treverse_proxy {matcher}{'https' if https else 'http'}://{ip}:{d['port']} {{\n"
     out += "".join(f"\t\theader_up {h}\n" for h in [f"Host {name}", *headers])
     if https:   # origin odatda self-signed sertifikatda bo'ladi
         out += f"\t\ttransport http {{\n\t\t\ttls_server_name {name}\n\t\t\ttls_insecure_skip_verify\n\t\t}}\n"
@@ -194,13 +236,22 @@ def render(name, d):
         body = "\trespond 503\n"
     else:
         body = "\trequest_body {\n\t\tmax_size 100MB\n\t}\n\tencode zstd gzip\n"
+        visitor = [("", ["X-Real-IP {remote_host}"])]
+        if d.get("cf"):
+            # CF-Connecting-IP ga faqat so'rov Cloudflare'dan kelsa ishoniladi
+            body += f"\t@cf remote_ip {' '.join(cf_ranges())}\n"
+            real = "{http.request.header.CF-Connecting-IP}"
+            visitor = [("@cf ", [f"X-Real-IP {real}", f"X-Forwarded-For {real}"]),
+                       ("", ["X-Real-IP {remote_host}", "-CF-Connecting-IP"])]
+        for matcher, headers in visitor:
+            if waf:
+                lines = "".join(f"\t\theader_up {h}\n" for h in [f"Host {name}", *headers])
+                body += f"\treverse_proxy {matcher}127.0.0.1:{ANUBIS_PORT} {{\n{lines}\t}}\n"
+            else:
+                body += proxy(name, d, headers, matcher)
         if waf:
-            body += (f"\treverse_proxy 127.0.0.1:{ANUBIS_PORT} {{\n\t\theader_up Host {name}\n"
-                     "\t\theader_up X-Real-IP {remote_host}\n\t}\n")
             inner = ["X-Real-IP {header.X-Real-IP}", "X-Forwarded-For {header.X-Real-IP}", "X-Forwarded-Proto https"]
             internal = f"http://{name}:{BACKEND_PORT} {{\n\tbind 127.0.0.1\n{proxy(name, d, inner)}}}\n"
-        else:
-            body += proxy(name, d, ["X-Real-IP {remote_host}"])
     out = f"{address} {{\n{tls}{body}}}\n"
     if d.get("www"):
         scheme = "https" if d["ssl"] else "http"
@@ -285,10 +336,12 @@ def add(body):
     taken = set(domains) | {f"www.{n}" for n, x in domains.items() if x.get("www")}
     if name in taken or (www and f"www.{name}" in taken):
         raise ValueError("Bu domen allaqachon qo'shilgan")
-    d = {"ip": ip, "port": port, "ssl": bool(body.get("ssl")), "paused": False, "www": www, "waf": False,
+    d = {"ip": ip, "port": port, "ssl": bool(body.get("ssl")), "paused": False, "www": www, "waf": False, "cf": bool(body.get("cf")),
          "added": datetime.now().strftime("%d.%m.%Y, %H:%M")}
     shutil.rmtree(CERTS / name, ignore_errors=True)
     try:
+        if d["cf"]:
+            cf_ranges(refresh=True)
         if body.get("cert") or body.get("key"):
             install_cert(name, body.get("cert", ""), body.get("key", ""))
             d["ssl"] = True
@@ -342,7 +395,7 @@ def action(body):
             write_conf(name, render(name, domains[name]))
             raise
         domains[name] = d
-    elif act in ("pause", "ssl", "refresh", "www", "waf"):
+    elif act in ("pause", "ssl", "refresh", "www", "waf", "cf"):
         d = dict(domains[name])
         if act == "pause": d["paused"] = not d["paused"]
         if act == "ssl":
@@ -360,6 +413,10 @@ def action(body):
             if name.startswith("www.") or (not d.get("www") and f"www.{name}" in domains):
                 raise ValueError("Bu domen uchun www yo'naltirish mumkin emas")
             d["www"] = not d.get("www")
+        if act == "cf":
+            if not d.get("cf"):
+                cf_ranges(refresh=True)
+            d["cf"] = not d.get("cf")
         try:
             apply(name, d)
         except Exception:
