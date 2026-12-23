@@ -7,7 +7,7 @@
 A small reverse proxy panel: add domains, automatic SSL, monitoring, Telegram alerts, optional Anubis bot protection.
 Interface: English (default), Uzbek, Russian.
 
-> **Status: early testing.** Not yet verified on a production server. Try it on a test server first.
+> **Status: early version.** Used on one live site so far. Try it on a test domain first.
 
 ![Niqob panel](docs/panel.png)
 
@@ -47,7 +47,15 @@ apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.g
 1. Point the domain's DNS A record to the **panel server** IP.
 2. Enter the domain, origin IP, port and SSL in the panel.
 
-Ports 443/8443 connect to the origin over HTTPS, all others over HTTP.
+Ports 443/8443 connect to the origin over HTTPS (its certificate is not verified), all others over HTTP. Uploads are limited to 100 MB per request.
+
+While you type the domain, the panel shows whether its DNS points to this server or to Cloudflare. Tick the `www` box to redirect `www.domain` to the domain (it needs its own DNS record; also available later on the domain row).
+
+## Manage a domain
+- **Pause / Resume:** visitors get error 503 while paused. Nothing is deleted.
+- **Reapply settings:** writes the domain's Caddy config again and reloads Caddy.
+- **SSL, www, CF, WAF:** switch each on or off per domain. WAF needs SSL.
+- **Delete:** removes the config, statistics, logs and uploaded certificate. **First point the DNS A record back to the site server**, otherwise the site stops opening.
 
 ## Statistics
 Each domain shows today's requests, and `Statistics` gives the last 7 days: requests, traffic sent, unique IPs, 4xx/5xx errors (in the server's time zone).
@@ -73,7 +81,7 @@ Edit `PANEL_PASSWORD` in `/etc/domain-panel.env`, then `sudo systemctl restart d
 ## SSL
 Caddy obtains and renews certificates itself. If one is not issued, the panel shows no error: check `journalctl -u caddy`.
 
-**Own certificate:** upload the full chain and an unencrypted key when adding a domain, or with the 📄 button. Renew it manually.
+**Own certificate:** when adding a domain, or later with the `Certificate` button, give the certificate, the CA chain (optional if the certificate file is already a full chain) and an unencrypted private key. Choose files or paste the PEM text; pasted text wins. Renew it manually. You can switch back to automatic SSL at any time.
 
 ## Monitoring
 Per domain: on/off and interval from 10 seconds to 1 hour (default 30 seconds).
@@ -104,6 +112,28 @@ Behind Cloudflare, enable Cloudflare mode, otherwise the bot IP checks see Cloud
 `cd ~/Niqob && git pull && bash update.sh`
 
 There is no automatic migration from the earlier Nginx version: install on a clean server and add the domains again.
+
+## Backup
+These files hold your settings. They contain secrets, so keep the archive private:
+
+```
+sudo tar czf niqob-backup.tar.gz /etc/domain-panel.env /opt/domain-panel/domains.json /etc/caddy/panel /etc/caddy/panel-certs
+```
+
+To restore, run `install.sh` on a clean server (answer `y` to the public panel question, and to Anubis if you used WAF), unpack with `sudo tar xzf niqob-backup.tar.gz -C /`, then `sudo systemctl restart domain-panel caddy`. If the server IP changed, run `public-panel.sh` and update the DNS records.
+
+## Uninstall
+**First point every domain's DNS back to its site server**: this stops the proxy.
+
+```
+sudo systemctl disable --now domain-panel
+sudo systemctl disable --now anubis@panel    # only if Anubis was installed
+sudo rm -rf /etc/systemd/system/domain-panel.service /opt/domain-panel /etc/domain-panel.env /etc/caddy/panel /etc/caddy/panel-certs /var/log/caddy/niqob /etc/cron.weekly/domain-panel-bots /usr/local/sbin/domain-panel-bots
+sudo cp /etc/caddy/Caddyfile.orig /etc/caddy/Caddyfile
+sudo systemctl daemon-reload && sudo systemctl restart caddy
+```
+
+Caddy and Anubis stay installed; remove them with `apt remove` if you don't need them.
 
 ## License
 MIT
