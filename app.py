@@ -24,6 +24,8 @@ PANEL_LANG = os.getenv("PANEL_LANG", "en")   # Telegram xabarlari tili: uz, en, 
 def L(uz, en, ru):
     return {"uz": uz, "ru": ru}.get(PANEL_LANG, en)
 lock = threading.Lock()
+anubis_lock = threading.Lock()
+ANUBIS_ENV = Path("/etc/anubis/panel.env")
 alerts = {}      # domen -> {"fails": n, "down": bool}
 monitor = {}
 domains = json.loads(DATA.read_text()) if DATA.exists() else {}
@@ -148,9 +150,30 @@ def anubis_up():
         return True
     try:
         socket.create_connection(("127.0.0.1", ANUBIS_PORT), timeout=2).close()
-        return True
+        # bot qoidalarisiz (standart holda) yoqilmaydi: qidiruv botlari to'silib qolishi mumkin
+        return "POLICY_FNAME=" in ANUBIS_ENV.read_text()
     except OSError:
         return False
+
+def install_anubis():
+    """Faqat tayyor skriptlarni ishga tushiradi: foydalanuvchidan hech qanday qiymat olinmaydi."""
+    if not anubis_lock.acquire(blocking=False):
+        raise ValueError("Anubis allaqachon o'rnatilmoqda")
+    try:
+        # needrestart o'rnatish paytida panelni qayta ishga tushirib yubormasin
+        env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_SUSPEND": "1"}
+        def step(*cmd):
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=600, env=env)
+            if p.returncode:
+                raise RuntimeError((p.stderr or p.stdout).strip()[-500:])
+            return p.stdout.strip()
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chmod(tmp, 0o755)            # apt fayllarni o'qiy olishi uchun
+            arch = step("dpkg", "--print-architecture")
+            deb = step(sys.executable, "-I", str(BASE / "get-anubis.py"), arch, tmp)
+            step("bash", str(BASE / "install-anubis.sh"), deb)
+    finally:
+        anubis_lock.release()
 
 def proxy(name, d, headers):
     ip = f"[{d['ip']}]" if ":" in d["ip"] else d["ip"]
@@ -397,6 +420,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/tgtest":
                 if not notify(L("Domen proxy panel: test xabari", "Domain proxy panel: test message", "Панель прокси доменов: тестовое сообщение")):
                     raise ValueError("Yuborilmadi. TG_TOKEN va TG_CHAT ni tekshiring")
+                return self.send(200, {"ok": True})
+            if self.path == "/api/anubis":
+                if not DRY:
+                    install_anubis()
                 return self.send(200, {"ok": True})
             fn = {"/api/add": add, "/api/action": action}.get(self.path)
             if not fn: return self.send(404, {"error": "Topilmadi"})

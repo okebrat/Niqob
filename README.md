@@ -74,7 +74,7 @@ If the server is behind NAT, add `SERVER_IP=...` for the DNS check.
 ## Anubis (bot protection)
 Answer `y` to the Anubis question in `install.sh`: it downloads the latest release from the official GitHub repo and checks its SHA-256.
 Manual way: download the `.deb` from https://github.com/TecharoHQ/anubis/releases and run `sudo bash install-anubis.sh ./anubis_..._amd64.deb`.
-Then turn on WAF for a domain (SSL must be on).
+Then turn on WAF for a domain (SSL must be on). If Anubis is missing, the panel asks and installs it for you.
 
 This is **not** a full WAF: it does not stop SQL injection or XSS. After enabling it, check APIs, webhooks and mobile apps.
 
@@ -86,7 +86,7 @@ The installer adds rules (refresh: `sudo domain-panel-bots`):
 If another proxy (e.g. Cloudflare) sits in front of the panel, IP checks fail until the real client IP is configured.
 
 ## Update
-`sudo cp app.py index.html /opt/domain-panel/ && sudo systemctl restart domain-panel`
+`git pull && sudo cp app.py index.html get-anubis.py install-anubis.sh update-bots.py /opt/domain-panel/ && sudo systemctl restart domain-panel`
 
 There is no automatic migration from the earlier Nginx version: install on a clean server and add the domains again.
 
