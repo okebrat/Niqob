@@ -11,9 +11,16 @@ Interface: English (default), Uzbek, Russian.
 
 > **Status: early version.** Used on one live site so far. Try it on a test domain first.
 
-![Niqob panel](docs/panel.png)
+![Niqob on a laptop, tablet and phone](docs/devices.jpg)
 
 *Sample data.*
+
+<details>
+<summary>Full desktop view</summary>
+
+![Niqob panel](docs/panel.png)
+
+</details>
 
 ## Server requirements
 
