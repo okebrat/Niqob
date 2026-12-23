@@ -58,7 +58,7 @@ apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.g
 
 The **Guide** button in the panel shows these steps with ready-to-copy real visitor IP settings for Nginx, Apache and Caddy, and UFW rules that close the origin to everyone but the panel.
 
-The **HTTP · 80** / **HTTPS · 443** buttons fill in the port; type another one if the origin uses it. Ports 443/8443 connect to the origin over HTTPS (its certificate is not verified), all others over HTTP. Uploads are limited to 100 MB per request.
+Pick **HTTP · 80** or **HTTPS · 443**; choose **Other** to type a different port. Ports 443/8443 connect to the origin over HTTPS (its certificate is not verified), all others over HTTP. Uploads are limited to 100 MB per request.
 
 While you type the domain, the panel shows whether its DNS points to this server or to Cloudflare. Tick the `www` box to redirect `www.domain` to the domain (it needs its own DNS record; also available later on the domain row).
 
@@ -81,6 +81,7 @@ Turn **SSL on** for the domain in the panel (or upload your own certificate, e.g
 
 ## Hide the origin IP
 - On the origin, allow the web port only from the panel server IP (firewall).
+  **Careful:** this also cuts off every other site on that server that does not go through the panel. With UFW, enabling it closes all other ports too, so allow SSH and anything else you need first. If the origin hosts such sites, skip the UFW rules.
 - Remove other DNS records that still show the old IP (mail, ftp, etc.).
 
 This is not DDoS protection or a CDN cache.
