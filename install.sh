@@ -65,3 +65,5 @@ if [[ ! "$WANT_PUBLIC" =~ ^[Nn]$ ]]; then
 else
   rm -f /etc/caddy/panel/00-admin.caddy; systemctl reload caddy
 fi
+
+echo "Update later: cd $SRC && git pull && bash update.sh"
