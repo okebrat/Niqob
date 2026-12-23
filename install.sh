@@ -24,7 +24,7 @@ read -rp "Telegram message language (en, uz, ru) [en]: " LANGX
 [[ "$LANGX" =~ ^(uz|ru)$ ]] || LANGX=en
 read -rp "Install Anubis bot protection (WAF)? (y/n) [n]: " WANT_ANUBIS
 echo "Panel access:  y = https://SERVER_IP:8443 (opens in any browser)"
-echo "               n = private, only through an SSH tunnel (http://localhost:8088)"
+echo "               n = private: http://localhost:8088 on the server itself or through an SSH tunnel"
 read -rp "Open the panel at https://SERVER_IP:8443 ? (y/n) [y]: " WANT_PUBLIC
 (umask 077; printf 'PANEL_PASSWORD=%s\nPANEL_LANG=%s\n' "$PW" "$LANGX" > /etc/domain-panel.env)
 install -d -m 755 /etc/caddy/panel
@@ -60,7 +60,7 @@ if [[ "$WANT_ANUBIS" =~ ^[Yy]$ ]]; then
 fi
 
 # panel over HTTPS on the server IP (otherwise: SSH tunnel only)
-TUNNEL="On your computer: ssh -L 8088:127.0.0.1:8088 root@SERVER_IP  then open http://localhost:8088 (login: admin)"
+TUNNEL="On the server itself open http://localhost:8088, or on your computer: ssh -L 8088:127.0.0.1:8088 root@SERVER_IP  then open http://localhost:8088 (login: admin)"
 if [[ ! "$WANT_PUBLIC" =~ ^[Nn]$ ]]; then
   bash "$SRC/public-panel.sh" || { echo "Public access was NOT set up. Run again: bash public-panel.sh"; echo "Until then: $TUNNEL"; }
 else

@@ -41,7 +41,7 @@ apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.g
 - Ports 80 and 8443 must be reachable. Caddy is upgraded to the official release (2.10+).
 - You sign in on the panel's own login page ("remember me" keeps you in for 30 days). The password must be at least 12 characters. After 5 failed logins an IP is blocked for 15 minutes.
 - If the server IP changes, run `public-panel.sh` again.
-- **Optional private panel** (for those who use SSH): answer `n` during install. The panel is then not reachable from the internet. On **your own computer** run `ssh -L 8088:127.0.0.1:8088 root@SERVER_IP`, keep it open and go to http://localhost:8088. To open it publicly later: `sudo bash public-panel.sh`.
+- **Optional private panel**: answer `n` during install. The panel is then not reachable from the internet. If you have a browser **on the server itself** (home server, desktop), just open http://localhost:8088. From **your own computer** use SSH: run `ssh -L 8088:127.0.0.1:8088 root@SERVER_IP`, keep it open and go to http://localhost:8088. To open it publicly later: `sudo bash public-panel.sh`.
 
 ## Add a domain
 1. Point the domain's DNS A record to the **panel server** IP.
