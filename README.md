@@ -56,7 +56,7 @@ apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.g
 1. Point the domain's DNS A record to the **panel server** IP.
 2. Enter the domain, origin IP, port and SSL in the panel.
 
-Ports 443/8443 connect to the origin over HTTPS (its certificate is not verified), all others over HTTP. Uploads are limited to 100 MB per request.
+The **HTTP · 80** / **HTTPS · 443** buttons fill in the port; type another one if the origin uses it. Ports 443/8443 connect to the origin over HTTPS (its certificate is not verified), all others over HTTP. Uploads are limited to 100 MB per request.
 
 While you type the domain, the panel shows whether its DNS points to this server or to Cloudflare. Tick the `www` box to redirect `www.domain` to the domain (it needs its own DNS record; also available later on the domain row).
 
