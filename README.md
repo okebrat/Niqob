@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.svg" width="128" alt="Niqob logo"></p>
+
 # Niqob: domain proxy panel (Caddy)
 
 > **⚠️ Install the panel on a SEPARATE server, NOT on the (origin) server that hosts your sites.**
