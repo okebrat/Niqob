@@ -116,14 +116,23 @@ Behind Cloudflare, enable Cloudflare mode, otherwise the bot IP checks see Cloud
 
 There is no automatic migration from the earlier Nginx version: install on a clean server and add the domains again.
 
-## Backup
-These files hold your settings. They contain secrets, so keep the archive private:
+## Move to another server / backup
+On the **old** server:
 
 ```
-sudo tar czf niqob-backup.tar.gz --ignore-failed-read /opt/domain-panel/telegram.json /etc/domain-panel.env /opt/domain-panel/domains.json /etc/caddy/panel /etc/caddy/panel-certs
+cd ~/Niqob && git pull && sudo bash migrate.sh export
+scp niqob-backup.tar.gz root@NEW_SERVER_IP:
 ```
 
-To restore, run `install.sh` on a clean server (answer `y` to the public panel question, and to Anubis if you used WAF), unpack with `sudo tar xzf niqob-backup.tar.gz -C /`, then `sudo systemctl restart domain-panel caddy`. If the server IP changed, run `public-panel.sh` and update the DNS records.
+On the **new**, clean server install the panel (see Install; answer `y` to Anubis if you used WAF), then:
+
+```
+cd ~/Niqob && sudo bash migrate.sh import ~/niqob-backup.tar.gz
+```
+
+Then point the DNS A records to the new server and run `sudo systemctl restart caddy`. Keep the old server running until the sites open through the new one.
+
+Moved: domains and their settings, own certificates, panel password, Telegram and language. Not moved: statistics. Automatic certificates are issued again after the DNS switch, so HTTPS may fail for a short time. The archive holds passwords and private keys: keep it private and delete it afterwards. It also serves as a backup.
 
 ## Uninstall
 **First point every domain's DNS back to its site server**: this stops the proxy.

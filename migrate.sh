@@ -1,0 +1,58 @@
+#!/bin/bash
+# Move the panel to another server (also works as a backup).
+#   Old server:  sudo bash migrate.sh export
+#   New server:  sudo bash install.sh   then   sudo bash migrate.sh import niqob-backup.tar.gz
+set -e
+umask 077
+[ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
+R="${NIQOB_ROOT:-}"                 # only for testing
+OPT="$R/opt/domain-panel"
+ENVF="$R/etc/domain-panel.env"
+CERTS="$R/etc/caddy/panel-certs"
+
+case "$1" in
+export)
+  OUT="${2:-niqob-backup.tar.gz}"
+  [ -f "$OPT/domains.json" ] || { echo "No domains found: nothing to export"; exit 1; }
+  LIST=()
+  for f in etc/domain-panel.env etc/caddy/panel-certs opt/domain-panel/domains.json \
+           opt/domain-panel/telegram.json opt/domain-panel/lang.txt; do
+    [ -e "$R/$f" ] && LIST+=("$f")
+  done
+  tar czf "$OUT" -C "${R:-/}" "${LIST[@]}"
+  chmod 600 "$OUT"
+  echo "Saved: $OUT (contains passwords and private keys, keep it private)"
+  echo "Copy it to the new server:  scp $OUT root@NEW_SERVER_IP:"
+  ;;
+import)
+  [ -f "$2" ] || { echo "Usage: sudo bash migrate.sh import niqob-backup.tar.gz"; exit 1; }
+  [ -f "$ENVF" ] && [ -d "$OPT" ] || { echo "Install the panel first: bash install.sh"; exit 1; }
+  if [ -f "$OPT/domains.json" ] && [ "$(tr -d ' \n' < "$OPT/domains.json")" != "{}" ]; then
+    echo "This panel already has domains. Import only into a fresh install."; exit 1
+  fi
+  TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+  tar xzf "$2" -C "$TMP" --no-same-owner
+  SRC="$TMP/opt/domain-panel"
+  [ -f "$SRC/domains.json" ] || { echo "Not a Niqob backup"; exit 1; }
+  if grep -q '"waf": true' "$SRC/domains.json" && ! systemctl is-active --quiet anubis@panel; then
+    echo "Some domains use WAF, but Anubis is not running here. Install it first (see README, Anubis)."; exit 1
+  fi
+  systemctl stop domain-panel
+  for f in domains.json telegram.json lang.txt; do
+    [ -f "$SRC/$f" ] && install -m 600 "$SRC/$f" "$OPT/$f"
+  done
+  # settings of the old server, except its IP address
+  [ -f "$TMP/etc/domain-panel.env" ] && { sed '/^SERVER_IP=/d' "$TMP/etc/domain-panel.env" > "$ENVF"; }
+  if [ -d "$TMP/etc/caddy/panel-certs" ]; then
+    mkdir -p "$CERTS"; cp -r "$TMP/etc/caddy/panel-certs/." "$CERTS/"
+  fi
+  systemctl start domain-panel      # writes the Caddy config of every domain
+  echo "Imported. The panel password is now the one from the old server."
+  echo "Next: 1) open the panel and check the domains"
+  echo "      2) point the DNS A records to this server"
+  echo "      3) sudo systemctl restart caddy   (gets the certificates at once)"
+  echo "Keep the old server running until the sites open through this one."
+  ;;
+*)
+  echo "Usage: sudo bash migrate.sh export | import FILE"; exit 1 ;;
+esac
