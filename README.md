@@ -42,8 +42,9 @@ CPU, RAM and disk figures are estimates, not measured. All traffic passes throug
 apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.git && cd Niqob && bash install.sh
 ```
 
-   The installer asks for a panel password: **at least 12** characters, letters and digits only. Remember it, it is not shown again.
-2. Open `https://SERVER_IP:8443` (login `admin`).
+   During installation you are asked to make up a **panel password**: at least 12 characters, letters and digits only. Nothing is shown while you type, that is normal. Remember it.
+   Every other question can be skipped with Enter: no SSL email, English Telegram messages, no Anubis, panel open at port 8443, detected server IP.
+2. Open `https://SERVER_IP:8443` (login `admin`, the password you chose). Forgot it? See [Change the password](#change-the-password).
 
 ## Panel access
 `install.sh` publishes the panel at `https://SERVER_IP:8443` with a Let's Encrypt certificate for the IP address. It is valid for about 6 days and Caddy renews it automatically. No domain is needed. Later: `sudo bash public-panel.sh`.
