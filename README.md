@@ -132,7 +132,13 @@ cd ~/Niqob && sudo bash migrate.sh import ~/niqob-backup.tar.gz
 
 Then point the DNS A records to the new server and run `sudo systemctl restart caddy`. Keep the old server running until the sites open through the new one.
 
-Moved: domains and their settings, own certificates, panel password, Telegram and language. Not moved: statistics. Automatic certificates are issued again after the DNS switch, so HTTPS may fail for a short time. The archive holds passwords and private keys: keep it private and delete it afterwards. It also serves as a backup.
+Moved: domains and their settings, own certificates, panel password, Telegram and language. Not moved: statistics. Automatic certificates are issued again after the DNS switch, so HTTPS may fail for a short time. The archive holds passwords and private keys: keep it private. It also serves as a backup.
+
+After the move, delete the archive on **both** servers:
+
+```
+rm -f ~/niqob-backup.tar.gz ~/Niqob/niqob-backup.tar.gz
+```
 
 ## Uninstall
 **First point every domain's DNS back to its site server**: this stops the proxy.
