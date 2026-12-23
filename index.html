@@ -75,7 +75,7 @@ td button.stat{background:none;border:1px solid #334155;border-radius:10px;paddi
  <button class="blue add" id="addBtn" data-icon="plus">Domen qo'shish</button>
 </form>
 <section class="card">
- <div class="head"><h2 data-icon="list">Domenlarni boshqarish</h2><div><button id="privacy" data-icon="eye">Yashirish</button> <button id="tg" data-icon="send">Telegram</button> <button id="reload" data-icon="refresh">Yangilash</button></div></div>
+ <div class="head"><h2 data-icon="list">Domenlarni boshqarish</h2><div><button id="privacy" data-icon="eye">Yashirish</button> <button id="tg" data-icon="send">Telegram</button></div></div>
  <div class="scroll"><table><thead><tr><th>Domen</th><th>Origin IP</th><th>Port</th><th>SSL</th><th>WAF</th><th>Status</th><th>Monitoring</th><th>So'rovlar (bugun)</th><th>Qo'shilgan</th><th>Amallar</th></tr></thead><tbody id="rows"></tbody></table></div>
 </section></main><dialog id="dlg"><form id="certForm">
  <h3 id="dlgTitle"></h3><small>Faylni tanlang yoki matnini qo'lda qo'ying. Ikkalasi bo'lsa, matn ishlatiladi.</small>
@@ -276,7 +276,7 @@ $('form').onsubmit=async e=>{
  $('addBtn').disabled=false;
 };
 $('statsClose').onclick=()=>$('statsDlg').close();
-$('reload').onclick=load;
+
 $('logout').onclick=async()=>{try{await api('/api/logout',{logout:true})}catch(e){}location.reload()};
 $('privacy').onclick=()=>document.body.classList.toggle('private');
 $('tg').onclick=async()=>{try{const c=await api('/api/tg');$('tgForm').reset();$('tgToken').placeholder='';$('tgMore').open=false;tgChatId=c.chat;const on=c.token_set&&!!c.chat;$('tgOn').hidden=!on;$('tgSetup').hidden=on;$('tgDlg').showModal();document.activeElement?.blur()}catch(e){fail(e.message)}};
