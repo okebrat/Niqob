@@ -1,0 +1,415 @@
+#!/usr/bin/env python3
+"""Domen proxy panel: Caddy reverse proxy (avtomatik SSL). Faqat standart kutubxona."""
+import base64, hmac, http.client, ipaddress, json, os, re, shutil, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+DATA = Path(os.getenv("DATA_FILE", BASE / "domains.json"))
+CONF_DIR = Path(os.getenv("CADDY_CONF_DIR", "/etc/caddy/panel"))
+CADDYFILE = os.getenv("CADDYFILE", "/etc/caddy/Caddyfile")
+CERTS = Path(os.getenv("CERT_DIR", "/etc/caddy/panel-certs"))   # foydalanuvchi sertifikatlari
+DRY = os.getenv("DRY_RUN") == "1"          # sinov rejimi: caddy chaqirilmaydi
+USER = os.getenv("PANEL_USER", "admin")
+PASSWORD = os.getenv("PANEL_PASSWORD", "")
+DOMAIN_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$")
+
+ANUBIS_PORT = 8923      # Caddy -> Anubis
+BACKEND_PORT = 8924     # Anubis -> Caddy (ichki) -> origin
+TG_TOKEN = os.getenv("TG_TOKEN", "")
+TG_CHAT = os.getenv("TG_CHAT", "")
+PANEL_LANG = os.getenv("PANEL_LANG", "en")   # Telegram xabarlari tili: uz, en, ru
+
+def L(uz, en, ru):
+    return {"uz": uz, "ru": ru}.get(PANEL_LANG, en)
+lock = threading.Lock()
+alerts = {}      # domen -> {"fails": n, "down": bool}
+monitor = {}
+domains = json.loads(DATA.read_text()) if DATA.exists() else {}
+
+def save():
+    tmp = DATA.with_suffix(".tmp")
+    tmp.write_text(json.dumps(domains, indent=2))
+    tmp.replace(DATA)
+
+def run(*cmd):
+    if DRY:
+        return
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    if p.returncode:
+        raise RuntimeError((p.stderr or p.stdout).strip()[-600:])
+
+def notify(text):
+    """Telegramga xabar yuboradi. Muvaffaqiyatli bo'lsa True."""
+    if not (TG_TOKEN and TG_CHAT):
+        return False
+    data = urllib.parse.urlencode({"chat_id": TG_CHAT, "text": text}).encode()
+    try:
+        with urllib.request.urlopen(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage", data, timeout=10):
+            return True
+    except Exception as e:
+        print("Telegram xatosi:", type(e).__name__, file=sys.stderr)   # token logga tushmasin
+        return False
+
+def track(name, online):
+    s = alerts.setdefault(name, {"fails": 0, "down": False})
+    if online:
+        s["fails"] = 0
+        if s["down"] and notify(L(f"✅ {name} yana ishlayapti", f"✅ {name} is back online", f"✅ {name} снова работает")):
+            s["down"] = False
+    else:
+        s["fails"] += 1
+        if s["fails"] >= 2 and not s["down"]:       # bitta tasodifiy xato uchun xabar yo'q
+            s["down"] = notify(L(f"🔴 {name} javob bermayapti", f"🔴 {name} is not responding", f"🔴 {name} не отвечает"))
+
+def server_ip():
+    if os.getenv("SERVER_IP"):
+        return os.getenv("SERVER_IP")
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))             # paket yuborilmaydi
+            return s.getsockname()[0]
+    except OSError:
+        return ""
+
+def dns_check(name):
+    if not DOMAIN_RE.match(name):
+        raise ValueError("Domen noto'g'ri")
+    try:
+        ips = sorted({i[4][0] for i in socket.getaddrinfo(name, 80, socket.AF_INET)})
+    except OSError:
+        ips = []
+    mine = server_ip()
+    return {"ips": ips, "server": mine, "ok": ips == [mine]}
+
+def covers(name, host):
+    if not custom(name):
+        return True                                   # sertifikatni Caddy o'zi oladi
+    return "does match" in openssl("-in", str(CERTS / name / "fullchain.pem"), "-checkhost", host)
+
+def expiry_loop():
+    while True:
+        for name, d in list(domains.items()):
+            path = CERTS / name / "fullchain.pem"    # faqat o'z sertifikatlari; qolganini Caddy yangilaydi
+            try:
+                if d["ssl"] and path.exists() and "will not expire" not in openssl("-in", str(path), "-checkend", str(14 * 86400)):
+                    notify(L(f"⚠️ {name}: SSL muddati 14 kundan kam qoldi yoki tugagan",
+                             f"⚠️ {name}: SSL expires within 14 days or has expired",
+                             f"⚠️ {name}: SSL истекает менее чем через 14 дней или уже истёк"))
+            except Exception as e:
+                print("SSL tekshiruvi xatosi:", e, file=sys.stderr)
+        time.sleep(86400)
+
+def custom(name):
+    return (CERTS / name / "fullchain.pem").exists()
+
+def share_with_caddy(name):
+    """Caddy 'caddy' foydalanuvchisida ishlaydi: unga faqat o'qish huquqi beriladi."""
+    if DRY or not custom(name):
+        return
+    for path, mode in ((CERTS, 0o750), (CERTS / name, 0o750),
+                       (CERTS / name / "fullchain.pem", 0o640), (CERTS / name / "privkey.pem", 0o640)):
+        shutil.chown(path, group="caddy")
+        path.chmod(mode)
+
+def openssl(*args):
+    return subprocess.run(["openssl", "x509", "-noout", *args], capture_output=True, text=True, timeout=10).stdout
+
+def install_cert(name, cert, key):
+    """Sertifikat va kalitni tekshirib saqlaydi."""
+    cert, key = str(cert).strip() + "\n", str(key).strip() + "\n"
+    CERTS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=CERTS) as tmp:
+        c, k = Path(tmp, "fullchain.pem"), Path(tmp, "privkey.pem")
+        for path, text in ((c, cert), (k, key)):
+            path.touch(mode=0o600)
+            path.write_text(text)
+        try:
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(c, k, password=lambda: "")
+        except (ssl.SSLError, ValueError, OSError):
+            raise ValueError("Sertifikat yoki kalit noto'g'ri, bir-biriga mos emas yoki kalit parol bilan shifrlangan")
+        if "does match" not in openssl("-in", str(c), "-checkhost", name):
+            raise ValueError(f"Bu sertifikat {name} domeni uchun emas")
+        if "will not expire" not in openssl("-in", str(c), "-checkend", "0"):
+            raise ValueError("Sertifikat muddati tugagan")
+        (CERTS / name).mkdir(mode=0o700, exist_ok=True)
+        c.replace(CERTS / name / "fullchain.pem")
+        k.replace(CERTS / name / "privkey.pem")
+
+def cert_info(name):
+    if not custom(name):
+        return None
+    raw = openssl("-in", str(CERTS / name / "fullchain.pem"), "-enddate").strip().split("=", 1)[-1]
+    return datetime.fromtimestamp(ssl.cert_time_to_seconds(raw)).strftime("%d.%m.%Y")
+
+def anubis_up():
+    if DRY:
+        return True
+    try:
+        socket.create_connection(("127.0.0.1", ANUBIS_PORT), timeout=2).close()
+        return True
+    except OSError:
+        return False
+
+def proxy(name, d, headers):
+    ip = f"[{d['ip']}]" if ":" in d["ip"] else d["ip"]
+    https = d["port"] in (443, 8443)
+    out = f"\treverse_proxy {'https' if https else 'http'}://{ip}:{d['port']} {{\n"
+    out += "".join(f"\t\theader_up {h}\n" for h in [f"Host {name}", *headers])
+    if https:   # origin odatda self-signed sertifikatda bo'ladi
+        out += f"\t\ttransport http {{\n\t\t\ttls_server_name {name}\n\t\t\ttls_insecure_skip_verify\n\t\t}}\n"
+    return out + "\t}\n"
+
+def render(name, d):
+    address = name if d["ssl"] else f"http://{name}"
+    tls = f"\ttls {CERTS/name}/fullchain.pem {CERTS/name}/privkey.pem\n" if d["ssl"] and custom(name) else ""
+    waf = d.get("waf") and d["ssl"] and not d["paused"]
+    internal = ""
+    if d["paused"]:
+        body = "\trespond 503\n"
+    else:
+        body = "\trequest_body {\n\t\tmax_size 100MB\n\t}\n\tencode zstd gzip\n"
+        if waf:
+            body += (f"\treverse_proxy 127.0.0.1:{ANUBIS_PORT} {{\n\t\theader_up Host {name}\n"
+                     "\t\theader_up X-Real-IP {remote_host}\n\t}\n")
+            inner = ["X-Real-IP {header.X-Real-IP}", "X-Forwarded-For {header.X-Real-IP}", "X-Forwarded-Proto https"]
+            internal = f"http://{name}:{BACKEND_PORT} {{\n\tbind 127.0.0.1\n{proxy(name, d, inner)}}}\n"
+        else:
+            body += proxy(name, d, ["X-Real-IP {remote_host}"])
+    out = f"{address} {{\n{tls}{body}}}\n"
+    if d.get("www"):
+        scheme = "https" if d["ssl"] else "http"
+        www = f"www.{name}" if d["ssl"] else f"http://www.{name}"
+        out += f"{www} {{\n{tls}\tredir {scheme}://{name}{{uri}} permanent\n}}\n"
+    return out + internal
+
+def reload_caddy():
+    run("caddy", "validate", "--config", CADDYFILE, "--adapter", "caddyfile")
+    run("caddy", "reload", "--config", CADDYFILE, "--adapter", "caddyfile")
+
+def write_conf(name, text):
+    """Config yozadi; Caddy qabul qilmasa eskisiga qaytaradi. text=None -> o'chirish."""
+    path = CONF_DIR / f"dp-{name}.caddy"
+    old = path.read_text() if path.exists() else None
+    def put(value):
+        if value is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(value)
+            path.chmod(0o644)
+    put(text)
+    try:
+        reload_caddy()
+    except Exception:
+        put(old)
+        raise
+
+def apply(name, d):
+    if d["ssl"] and custom(name):
+        hosts = [name] + ([f"www.{name}"] if d.get("www") else [])
+        if not all(covers(name, h) for h in hosts):
+            raise ValueError(f"Sertifikatingiz www.{name} ni qamramaydi")
+        share_with_caddy(name)
+    write_conf(name, render(name, d))
+
+def check(name, d):
+    start = time.time()
+    try:
+        if d["port"] in (443, 8443):
+            # faqat "tirikmi" tekshiruvi: origin ko'pincha self-signed sertifikatda bo'ladi
+            ctx = ssl._create_unverified_context()
+            c = http.client.HTTPSConnection(d["ip"], d["port"], timeout=8, context=ctx)
+        else:
+            c = http.client.HTTPConnection(d["ip"], d["port"], timeout=8)
+        c.request("HEAD", "/", headers={"Host": name})
+        code = c.getresponse().status
+        c.close()
+        monitor[name] = {"online": code < 500, "ms": int((time.time() - start) * 1000)}
+    except Exception:
+        monitor[name] = {"online": False, "ms": None}
+    if domains.get(name, {}).get("mon", True) and name in domains:
+        track(name, monitor[name]["online"])
+
+def monitor_loop():
+    last = {}
+    while True:
+        now = time.monotonic()
+        for name, d in list(domains.items()):
+            if d.get("mon", True) and now - last.get(name, float("-inf")) >= d.get("interval", 30):
+                last[name] = now
+                threading.Thread(target=check, args=(name, d), daemon=True).start()
+        time.sleep(1)
+
+def add(body):
+    name = str(body.get("domain", "")).strip().lower()
+    if not DOMAIN_RE.match(name):
+        raise ValueError("Domen noto'g'ri (masalan: example.com)")
+    try:
+        ip = str(ipaddress.ip_address(str(body.get("ip", "")).strip()))
+    except ValueError:
+        raise ValueError("IP manzil noto'g'ri")
+    if "%" in ip:
+        raise ValueError("IP manzil noto'g'ri")
+    try:
+        port = int(body.get("port", 80))
+    except (TypeError, ValueError):
+        port = 0
+    if not 1 <= port <= 65535:
+        raise ValueError("Port 1-65535 oralig'ida bo'lsin")
+    www = bool(body.get("www")) and not name.startswith("www.")
+    taken = set(domains) | {f"www.{n}" for n, x in domains.items() if x.get("www")}
+    if name in taken or (www and f"www.{name}" in taken):
+        raise ValueError("Bu domen allaqachon qo'shilgan")
+    d = {"ip": ip, "port": port, "ssl": bool(body.get("ssl")), "paused": False, "www": www, "waf": False,
+         "added": datetime.now().strftime("%d.%m.%Y, %H:%M")}
+    shutil.rmtree(CERTS / name, ignore_errors=True)
+    try:
+        if body.get("cert") or body.get("key"):
+            install_cert(name, body.get("cert", ""), body.get("key", ""))
+            d["ssl"] = True
+        apply(name, d)
+    except Exception:
+        write_conf(name, None)
+        shutil.rmtree(CERTS / name, ignore_errors=True)
+        raise
+    domains[name] = d
+    save()
+    threading.Thread(target=check, args=(name, d)).start()
+
+def action(body):
+    name, act = body.get("domain"), body.get("action")
+    if name not in domains:
+        raise ValueError("Domen topilmadi")
+    if act == "delete":
+        write_conf(name, None)
+        shutil.rmtree(CERTS / name, ignore_errors=True)
+        del domains[name]
+        monitor.pop(name, None)
+        alerts.pop(name, None)
+    elif act == "monitor":
+        try:
+            interval = int(body.get("interval"))
+        except (TypeError, ValueError):
+            interval = 0
+        if not 10 <= interval <= 86400:
+            raise ValueError("Oraliq 10 soniyadan 24 soatgacha bo'lsin")
+        d = {**domains[name], "mon": bool(body.get("mon")), "interval": interval}
+        domains[name] = d
+        monitor.pop(name, None)
+        alerts.pop(name, None)
+        if d["mon"]:
+            threading.Thread(target=check, args=(name, d)).start()
+    elif act in ("cert", "uncert"):
+        d = {**domains[name], "ssl": True}
+        old = {p: p.read_bytes() for p in (CERTS / name).glob("*.pem")}
+        try:
+            if act == "cert":
+                install_cert(name, body.get("cert", ""), body.get("key", ""))
+            else:
+                shutil.rmtree(CERTS / name, ignore_errors=True)
+            apply(name, d)
+        except Exception:
+            shutil.rmtree(CERTS / name, ignore_errors=True)
+            for p, raw in old.items():
+                p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                p.touch(mode=0o600)
+                p.write_bytes(raw)
+            write_conf(name, render(name, domains[name]))
+            raise
+        domains[name] = d
+    elif act in ("pause", "ssl", "refresh", "www", "waf"):
+        d = dict(domains[name])
+        if act == "pause": d["paused"] = not d["paused"]
+        if act == "ssl":
+            if d["ssl"] and d.get("waf"):
+                raise ValueError("Avval WAF'ni o'chiring: u faqat SSL bilan ishlaydi")
+            d["ssl"] = not d["ssl"]
+        if act == "waf":
+            if not d.get("waf"):
+                if not d["ssl"]:
+                    raise ValueError("WAF uchun avval SSL'ni yoqing")
+                if not anubis_up():
+                    raise ValueError("Anubis ishlamayapti. README dagi o'rnatish bo'limiga qarang")
+            d["waf"] = not d.get("waf")
+        if act == "www":
+            if name.startswith("www.") or (not d.get("www") and f"www.{name}" in domains):
+                raise ValueError("Bu domen uchun www yo'naltirish mumkin emas")
+            d["www"] = not d.get("www")
+        try:
+            apply(name, d)
+        except Exception:
+            write_conf(name, render(name, domains[name]))
+            raise
+        domains[name] = d
+        if d.get("mon", True):
+            threading.Thread(target=check, args=(name, d)).start()
+    else:
+        raise ValueError("Noma'lum amal")
+    save()
+
+class Handler(BaseHTTPRequestHandler):
+    def send(self, code, data, ctype="application/json"):
+        raw = data if isinstance(data, bytes) else json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        if code == 401:
+            self.send_header("WWW-Authenticate", 'Basic realm="panel"')
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def authed(self):
+        want = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
+        if hmac.compare_digest(self.headers.get("Authorization", "").encode(), want.encode()):
+            return True
+        if self.headers.get("Authorization"):
+            time.sleep(1)
+        self.send(401, {"error": "Kirish talab qilinadi"})
+        return False
+
+    def do_GET(self):
+        if not self.authed(): return
+        if self.path == "/":
+            self.send(200, (BASE / "index.html").read_bytes(), "text/html")
+        elif self.path.startswith("/api/dns?"):
+            name = urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("domain", [""])[0].strip().lower()
+            try:
+                self.send(200, dns_check(name))
+            except ValueError as e:
+                self.send(400, {"error": str(e)})
+        elif self.path == "/api/domains":
+            self.send(200, [{"domain": n, **d, "mon": d.get("mon", True), "interval": d.get("interval", 30),
+                             "monitor": monitor.get(n) if d.get("mon", True) else None, "custom": cert_info(n)} for n, d in list(domains.items())])
+        else:
+            self.send(404, {"error": "Topilmadi"})
+
+    def do_POST(self):
+        if not self.authed(): return
+        if self.headers.get("X-Panel") != "1":      # CSRF himoyasi
+            return self.send(403, {"error": "Ruxsat yo'q"})
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= 65536: raise ValueError("So'rov noto'g'ri")
+            body = json.loads(self.rfile.read(size))
+            if self.path == "/api/tgtest":
+                if not notify(L("Domen proxy panel: test xabari", "Domain proxy panel: test message", "Панель прокси доменов: тестовое сообщение")):
+                    raise ValueError("Yuborilmadi. TG_TOKEN va TG_CHAT ni tekshiring")
+                return self.send(200, {"ok": True})
+            fn = {"/api/add": add, "/api/action": action}.get(self.path)
+            if not fn: return self.send(404, {"error": "Topilmadi"})
+            with lock:
+                fn(body)
+            self.send(200, {"ok": True})
+        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            self.send(400, {"error": str(e)})
+
+if __name__ == "__main__":
+    if len(PASSWORD) < 8:
+        sys.exit("PANEL_PASSWORD must be at least 8 characters")
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    threading.Thread(target=monitor_loop, daemon=True).start()
+    threading.Thread(target=expiry_loop, daemon=True).start()
+    ThreadingHTTPServer(("127.0.0.1", int(os.getenv("PANEL_PORT", 8088))), Handler).serve_forever()

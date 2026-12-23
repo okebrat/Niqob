@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Domain proxy panel</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f172a;color:#f1f5f9;font:16px system-ui,sans-serif;padding:24px}
+main{max-width:1500px;margin:auto}
+.card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:24px 32px;margin-bottom:32px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px 26px;align-items:end}
+label{display:block;font-weight:600;margin-bottom:8px}
+input[type=text],input[type=number]{width:100%;background:#0f172a;border:1px solid #334155;border-radius:10px;color:#fff;padding:15px 18px;font:inherit}
+small{display:block;color:#94a3b8;margin-top:8px}
+button{border:0;border-radius:9px;color:#fff;font:inherit;cursor:pointer;background:#64748b;padding:10px 18px}
+button:disabled{opacity:.5;cursor:wait}
+.blue{background:#688db9}.red{background:#ef4444}
+.add{padding:17px}
+.wide{grid-column:1/-1}summary{cursor:pointer;font-weight:600}details .grid{margin-top:16px}
+dialog{background:#1e293b;color:#f1f5f9;border:1px solid #334155;border-radius:14px;padding:24px;max-width:95vw}
+dialog input{display:block;margin-bottom:18px}
+.mon{margin-top:10px}select{background:#0f172a;color:#fff;border:1px solid #334155;border-radius:8px;padding:6px;font:inherit}
+.private .secret{filter:blur(7px)}
+.head{flex-wrap:wrap;gap:10px;display:flex;justify-content:space-between;align-items:center}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th{color:#94a3b8;font-size:13px;text-transform:uppercase;text-align:left}
+th,td{padding:18px 12px;border-bottom:1px solid #334155}
+.sw{appearance:none;width:60px;height:30px;border-radius:30px;background:#334155;position:relative;cursor:pointer;vertical-align:middle;margin:0 10px 0 0}
+.sw:before{content:"";position:absolute;width:22px;height:22px;border-radius:50%;background:#fff;top:4px;left:4px;transition:.2s}
+.sw:checked{background:#10b981}.sw:checked:before{left:34px}
+.pill{display:inline-block;padding:9px 14px;border-radius:30px;background:#1f3b45;color:#10b981;font-weight:600}
+.pill.off{background:#3b2632;color:#f87171}.pill.wait{background:#334155;color:#cbd5e1}
+a{color:#38bdf8;text-decoration:none}
+td button{padding:7px 12px;margin-right:6px}
+#msg{position:fixed;bottom:20px;right:20px;left:20px;max-width:600px;margin-left:auto;padding:16px;border-radius:10px;background:#b91c1c;white-space:pre-wrap;display:none}
+@media(max-width:700px){body{padding:10px}.card{padding:18px}.grid{grid-template-columns:1fr}}
+</style></head><body><main>
+<form class="card grid" id="form">
+ <div><label for="domain">🌐 Domen nomi</label><input type="text" id="domain" placeholder="example.com" required><small id="dns">Proksilanadigan domen (haqiqiy IP yashiriladi)</small><small><input type="checkbox" id="www"> www.domen → domenga yo'naltirish</small></div>
+ <div><label for="ip">🖥 Server IP (Origin)</label><input type="text" id="ip" placeholder="203.0.113.10" required><small>Sayt joylashgan haqiqiy server IP</small></div>
+ <div><label for="port">🔌 Port</label><input type="number" id="port" value="80" min="1" max="65535" required></div>
+ <div><label for="ssl">🔒 SSL/HTTPS</label><input type="checkbox" class="sw" id="ssl">SSL yoqish</div>
+ <details class="wide"><summary>📄 O'z SSL sertifikatim bor (ixtiyoriy)</summary>
+  <div class="grid">
+   <div><label for="cert">Sertifikat (fullchain .crt / .pem)</label><input type="file" id="cert" accept=".crt,.pem,.cer"></div>
+   <div><label for="key">Maxfiy kalit (.key)</label><input type="file" id="key" accept=".key,.pem"></div>
+  </div><small>Ikkalasini tanlasangiz, SSL shu sertifikat bilan yoqiladi.</small></details>
+ <button class="blue add" id="addBtn">＋ Domen qo'shish</button>
+</form>
+<section class="card">
+ <div class="head"><h2>☰ Domenlarni boshqarish</h2><div><select id="lang" aria-label="Language"><option value="en">English</option><option value="uz">O'zbek</option><option value="ru">Русский</option></select> <button id="privacy">🙈 Yashirish</button> <button id="tg">✈ Telegram test</button> <button id="reload">⟳ Yangilash</button></div></div>
+ <div class="scroll"><table><thead><tr><th>Domen</th><th>Origin IP</th><th>Port</th><th>SSL</th><th>WAF</th><th>Status</th><th>Monitoring</th><th>Qo'shilgan</th><th>Amallar</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section></main><dialog id="dlg"><form id="certForm">
+ <h3 id="dlgTitle"></h3>
+ <label for="cert2">Sertifikat (fullchain .crt / .pem)</label><input type="file" id="cert2" accept=".crt,.pem,.cer" required>
+ <label for="key2">Maxfiy kalit (.key)</label><input type="file" id="key2" accept=".key,.pem" required>
+ <p><button class="blue">Yuklash</button> <button type="button" id="le">Avtomatik SSL'ga qaytish</button> <button type="button" id="cancel">Bekor qilish</button></p>
+</form></dialog>
+<div id="msg" role="alert"></div>
+<script>
+const $=id=>document.getElementById(id);
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+const D={"🌐 Domen nomi": ["🌐 Domain name", "🌐 Доменное имя"], "Proksilanadigan domen (haqiqiy IP yashiriladi)": ["Domain to proxy (hides the real IP)", "Домен для проксирования (скрытие реального IP)"], "www.domen → domenga yo'naltirish": ["Redirect www.domain → domain", "Перенаправлять www.домен → домен"], "🖥 Server IP (Origin)": ["🖥 Server IP (Origin)", "🖥 IP сервера (Origin)"], "Sayt joylashgan haqiqiy server IP": ["Real IP of the server hosting the site", "Реальный IP сервера, где находится сайт"], "🔌 Port": ["🔌 Port", "🔌 Порт"], "SSL yoqish": ["Enable SSL", "Включить SSL"], "📄 O'z SSL sertifikatim bor (ixtiyoriy)": ["📄 I have my own SSL certificate (optional)", "📄 Свой SSL-сертификат (необязательно)"], "Sertifikat (fullchain .crt / .pem)": ["Certificate (fullchain .crt / .pem)", "Сертификат (fullchain .crt / .pem)"], "Maxfiy kalit (.key)": ["Private key (.key)", "Закрытый ключ (.key)"], "Ikkalasini tanlasangiz, SSL shu sertifikat bilan yoqiladi.": ["If you choose both, SSL uses this certificate.", "Если выбрать оба файла, SSL включится с этим сертификатом."], "＋ Domen qo'shish": ["＋ Add domain", "＋ Добавить домен"], "☰ Domenlarni boshqarish": ["☰ Manage domains", "☰ Управление доменами"], "🙈 Yashirish": ["🙈 Hide", "🙈 Скрыть"], "✈ Telegram test": ["✈ Telegram test", "✈ Тест Telegram"], "⟳ Yangilash": ["⟳ Refresh", "⟳ Обновить"], "Domen": ["Domain", "Домен"], "Port": ["Port", "Порт"], "Status": ["Status", "Статус"], "Monitoring": ["Monitoring", "Мониторинг"], "Qo'shilgan": ["Added", "Добавлен"], "Amallar": ["Actions", "Действия"], "Yuklash": ["Upload", "Загрузить"], "Avtomatik SSL'ga qaytish": ["Back to automatic SSL", "Вернуть автоматический SSL"], "Bekor qilish": ["Cancel", "Отмена"], "{} o'chirilsinmi?": ["Delete {}?", "Удалить {}?"], "10 soniya": ["10 seconds", "10 секунд"], "30 soniya": ["30 seconds", "30 секунд"], "1 daqiqa": ["1 minute", "1 минута"], "5 daqiqa": ["5 minutes", "5 минут"], "15 daqiqa": ["15 minutes", "15 минут"], "1 soat": ["1 hour", "1 час"], "Tekshiruv oralig'i": ["Check interval", "Интервал проверки"], "O'chirilgan": ["Disabled", "Отключён"], "Tekshirilmoqda": ["Checking", "Проверка"], "● Onlayn ({}ms)": ["● Online ({}ms)", "● Онлайн ({}мс)"], "● Oflayn": ["● Offline", "● Офлайн"], "Yoqilgan": ["On", "Включён"], "O'chiq": ["Off", "Выключен"], "O'z SSL, {} gacha": ["Own SSL, until {}", "Свой SSL до {}"], "Avtomatik": ["Automatic", "Автоматически"], "● To'xtatilgan": ["● Paused", "● Приостановлен"], "● Faol": ["● Active", "● Активен"], "To'xtatish / davom ettirish": ["Pause / resume", "Пауза / продолжить"], "Qayta sozlash": ["Reapply settings", "Применить заново"], "www yo'naltirish": ["www redirect", "Перенаправление www"], "O'z SSL yuklash": ["Upload own SSL", "Загрузить свой SSL"], "O'chirish": ["Delete", "Удалить"], "Fayl juda katta": ["File is too large", "Файл слишком большой"], "{}: o'z SSL": ["{}: own SSL", "{}: свой SSL"], "Xabar yuborildi": ["Message sent", "Сообщение отправлено"], "✅ DNS shu serverga qaragan": ["✅ DNS points to this server", "✅ DNS направлен на этот сервер"], "⚠️ DNS: {} (server IP: {})": ["⚠️ DNS: {} (server IP: {})", "⚠️ DNS: {} (IP сервера: {})"], "topilmadi": ["not found", "не найдено"], "noma'lum": ["unknown", "неизвестен"], "Domen noto'g'ri": ["Invalid domain", "Неверный домен"], "Domen noto'g'ri (masalan: example.com)": ["Invalid domain (e.g. example.com)", "Неверный домен (пример: example.com)"], "IP manzil noto'g'ri": ["Invalid IP address", "Неверный IP-адрес"], "Port 1-65535 oralig'ida bo'lsin": ["Port must be between 1 and 65535", "Порт должен быть от 1 до 65535"], "Bu domen allaqachon qo'shilgan": ["This domain is already added", "Этот домен уже добавлен"], "Domen topilmadi": ["Domain not found", "Домен не найден"], "Sertifikat yoki kalit noto'g'ri, bir-biriga mos emas yoki kalit parol bilan shifrlangan": ["Invalid certificate or key, they do not match, or the key is password-protected", "Неверный сертификат или ключ, они не совпадают, или ключ защищён паролем"], "Bu sertifikat {} domeni uchun emas": ["This certificate is not for {}", "Этот сертификат не для домена {}"], "Sertifikat muddati tugagan": ["The certificate has expired", "Срок сертификата истёк"], "Sertifikatingiz www.{} ni qamramaydi": ["Your certificate does not cover www.{}", "Ваш сертификат не покрывает www.{}"], "Oraliq 10 soniyadan 24 soatgacha bo'lsin": ["Interval must be 10 seconds to 24 hours", "Интервал должен быть от 10 секунд до 24 часов"], "Avval WAF'ni o'chiring: u faqat SSL bilan ishlaydi": ["Turn off WAF first: it needs SSL", "Сначала отключите WAF: он работает только с SSL"], "WAF uchun avval SSL'ni yoqing": ["Enable SSL before turning on WAF", "Для WAF сначала включите SSL"], "Anubis ishlamayapti. README dagi o'rnatish bo'limiga qarang": ["Anubis is not running. See installation in README", "Anubis не запущен. См. установку в README"], "Bu domen uchun www yo'naltirish mumkin emas": ["www redirect is not possible for this domain", "Для этого домена перенаправление www невозможно"], "Noma'lum amal": ["Unknown action", "Неизвестное действие"], "So'rov noto'g'ri": ["Bad request", "Неверный запрос"], "Yuborilmadi. TG_TOKEN va TG_CHAT ni tekshiring": ["Not sent. Check TG_TOKEN and TG_CHAT", "Не отправлено. Проверьте TG_TOKEN и TG_CHAT"]};
+let lang;try{lang=localStorage.getItem('lang')}catch(e){}
+if(!['uz','en','ru'].includes(lang))lang='en';
+function tr(key,...args){const v=lang==='uz'?key:(D[key]?.[lang==='en'?0:1]??key);let i=0;return v.replace(/\{\}/g,m=>i<args.length?args[i++]:m)}
+function trMsg(msg){                       // serverdan kelgan xabar
+ if(D[msg])return tr(msg);
+ for(const k of Object.keys(D)){if(!k.includes('{}'))continue;
+  const m=msg.match(new RegExp('^'+k.split('{}').map(p=>p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('(.+)')+'$'));
+  if(m)return tr(k,...m.slice(1))}
+ return msg;
+}
+const statics=[];
+(function collect(){
+ const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+ for(let n;n=w.nextNode();){const k=n.nodeValue.trim();if(D[k]&&!n.parentElement.closest('script'))statics.push([n,n.nodeValue,k])}
+})();
+function setLang(value){
+ lang=value;try{localStorage.setItem('lang',value)}catch(e){}
+ document.documentElement.lang=value;$('lang').value=value;
+ for(const [n,original,k] of statics)n.nodeValue=original.replace(k,()=>tr(k));
+}
+function fail(t){$('msg').textContent=trMsg(t);$('msg').style.display='block';setTimeout(()=>$('msg').style.display='none',8000)}
+async function api(url,body){
+ const r=await fetch(url,body?{method:'POST',headers:{'X-Panel':'1','Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+ const j=await r.json(); if(!r.ok) throw Error(j.error); return j;
+}
+async function act(btn,domain,action){
+ if(action==='delete'&&!confirm(tr("{} o'chirilsinmi?",domain)))return;
+ btn.disabled=true;
+ try{await api('/api/action',{domain,action})}catch(e){fail(e.message)}
+ load();
+}
+const TIMES=[[10,'10 soniya'],[30,'30 soniya'],[60,'1 daqiqa'],[300,'5 daqiqa'],[900,'15 daqiqa'],[3600,'1 soat']];
+function monControls(d){
+ const sw=el('input',{type:'checkbox',className:'sw',checked:d.mon,title:'Monitoring'});
+ const sel=el('select',{title:tr("Tekshiruv oralig'i"),disabled:!d.mon},...TIMES.map(([v,t])=>el('option',{value:v,textContent:tr(t)})));
+ sel.value=d.interval;
+ const send=async()=>{sw.disabled=true;sel.blur();
+  try{await api('/api/action',{domain:d.domain,action:'monitor',mon:sw.checked,interval:+sel.value})}catch(e){fail(e.message)}
+  load();};
+ sw.onchange=sel.onchange=send;
+ return el('div',{className:'mon'},sw,sel);
+}
+async function load(){
+ try{
+  const list=await api('/api/domains');
+  if(document.activeElement?.tagName==='SELECT')return;
+  $('rows').replaceChildren(...list.map(d=>{
+   const btn=(text,cls,action,title)=>{const b=el('button',{textContent:text,className:cls,title});b.onclick=()=>act(b,d.domain,action);return b};
+   const sw=el('input',{type:'checkbox',className:'sw',checked:d.ssl});sw.onchange=()=>act(sw,d.domain,'ssl');
+   const m=d.monitor;
+   const mon=!d.mon?el('span',{className:'pill wait',textContent:tr("O'chirilgan")}):!m?el('span',{className:'pill wait',textContent:tr('Tekshirilmoqda')}):el('span',{className:'pill'+(m.online?'':' off'),textContent:m.online?tr('● Onlayn ({}ms)',m.ms):tr('● Oflayn')});
+   const waf=el('input',{type:'checkbox',className:'sw',checked:!!d.waf,title:'Anubis WAF'});waf.onchange=()=>act(waf,d.domain,'waf');
+   return el('tr',{},
+    el('td',{},el('span',{className:'secret',textContent:d.domain}),' ',el('a',{href:(d.ssl?'https://':'http://')+d.domain,target:'_blank',rel:'noopener',textContent:'↗'})),
+    el('td',{},el('span',{className:'secret',textContent:d.ip})),el('td',{textContent:d.port}),
+    el('td',{},sw,d.ssl?tr('Yoqilgan'):tr("O'chiq"),el('small',{textContent:d.custom?tr("O'z SSL, {} gacha",d.custom):d.ssl?tr('Avtomatik'):''})),
+    el('td',{},waf,d.waf?'Anubis':tr("O'chiq")),
+    el('td',{},el('span',{className:'pill'+(d.paused?' wait':''),textContent:d.paused?tr("● To'xtatilgan"):tr('● Faol')})),
+    el('td',{},mon,monControls(d)),el('td',{textContent:d.added}),
+    el('td',{},btn(d.paused?'▶':'⏸','','pause',tr("To'xtatish / davom ettirish")),btn('⟳','blue','refresh',tr('Qayta sozlash')),el('button',{textContent:'www',title:tr("www yo'naltirish"),className:d.www?'blue':'',onclick:e=>act(e.target,d.domain,'www')}),el('button',{textContent:'📄',title:tr("O'z SSL yuklash"),onclick:()=>openCert(d)}),btn('🗑','red','delete',tr("O'chirish"))));
+  }));
+ }catch(e){fail(e.message)}
+}
+const read=async id=>{const f=$(id).files[0];if(!f)return '';if(f.size>30000)throw Error(tr('Fayl juda katta'));return f.text()};
+let target='';
+function openCert(d){target=d.domain;$('certForm').reset();$('dlgTitle').textContent=tr("{}: o'z SSL",d.domain);$('le').hidden=!d.custom;$('dlg').showModal()}
+async function sendCert(action){
+ try{await api('/api/action',{domain:target,action,cert:await read('cert2'),key:await read('key2')});$('dlg').close()}catch(e){$('dlg').close();fail(e.message)}
+ load();
+}
+$('certForm').onsubmit=e=>{e.preventDefault();sendCert('cert')};
+$('le').onclick=()=>sendCert('uncert');$('cancel').onclick=()=>$('dlg').close();
+$('form').onsubmit=async e=>{
+ e.preventDefault();$('addBtn').disabled=true;
+ try{await api('/api/add',{domain:$('domain').value,ip:$('ip').value,port:$('port').value,ssl:$('ssl').checked,www:$('www').checked,cert:await read('cert'),key:await read('key')});e.target.reset();$('domain').onchange()}catch(x){fail(x.message)}
+ $('addBtn').disabled=false;load();
+};
+$('reload').onclick=load;
+$('privacy').onclick=()=>document.body.classList.toggle('private');
+$('tg').onclick=async()=>{try{await api('/api/tgtest',{test:1});alert(tr('Xabar yuborildi'))}catch(e){fail(e.message)}};
+$('domain').onchange=async()=>{
+ const v=$('domain').value.trim();if(!v){$('dns').textContent=tr('Proksilanadigan domen (haqiqiy IP yashiriladi)');return}
+ try{const r=await api('/api/dns?domain='+encodeURIComponent(v));
+  $('dns').textContent=r.ok?tr('✅ DNS shu serverga qaragan'):tr('⚠️ DNS: {} (server IP: {})',r.ips.join(', ')||tr('topilmadi'),r.server||tr("noma'lum"))}
+ catch(e){$('dns').textContent=trMsg(e.message)}
+};
+$('lang').onchange=e=>{setLang(e.target.value);e.target.blur();$('domain').onchange();load()};
+setLang(lang);load();setInterval(load,5000);
+</script></body></html>

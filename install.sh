@@ -1,0 +1,40 @@
+#!/bin/bash
+# On a clean Ubuntu/Debian server: sudo bash install.sh
+set -e
+[ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
+SRC="$(cd "$(dirname "$0")" && pwd)"
+# Use a separate server only: stop if another program holds 80/443
+if ss -ltnp | grep -E ':(80|443) ' | grep -v '"caddy"'; then
+  echo "Port 80/443 is busy. Install the panel on a clean separate server, not on your website server."; exit 1
+fi
+apt-get update && apt-get install -y caddy python3 openssl
+install -d -m 700 /opt/domain-panel
+install -m 644 "$SRC/app.py" "$SRC/index.html" /opt/domain-panel/
+read -rsp "Panel password (at least 8 characters, letters and digits only): " PW; echo
+[[ "$PW" =~ ^[A-Za-z0-9]{8,}$ ]] || { echo "Password does not meet the rules"; exit 1; }
+read -rp "Email for SSL notices: " MAIL
+read -rp "Telegram message language (en, uz, ru) [en]: " LANGX
+[[ "$LANGX" =~ ^(uz|ru)$ ]] || LANGX=en
+(umask 077; printf 'PANEL_PASSWORD=%s\nPANEL_LANG=%s\n' "$PW" "$LANGX" > /etc/domain-panel.env)
+install -d -m 755 /etc/caddy/panel
+install -d -m 750 -g caddy /etc/caddy/panel-certs
+[ -f /etc/caddy/Caddyfile.orig ] || cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.orig
+{ [ -n "$MAIL" ] && printf '{\n\temail %s\n}\n' "$MAIL"; echo 'import /etc/caddy/panel/*.caddy'; } > /etc/caddy/Caddyfile
+chmod 644 /etc/caddy/Caddyfile
+cat > /etc/systemd/system/domain-panel.service <<UNIT
+[Unit]
+Description=Domain proxy panel
+After=network.target caddy.service
+[Service]
+EnvironmentFile=/etc/domain-panel.env
+ExecStart=/usr/bin/python3 /opt/domain-panel/app.py
+Restart=always
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now caddy
+systemctl reload caddy
+systemctl enable domain-panel
+systemctl restart domain-panel
+echo "Done. On your computer: ssh -L 8088:127.0.0.1:8088 root@SERVER_IP  then open http://localhost:8088 (login: admin)"

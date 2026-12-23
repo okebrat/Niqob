@@ -1,0 +1,6 @@
+domains.json
+*.env
+certs/
+*.pem
+*.key
+__pycache__/

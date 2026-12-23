@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Builds Anubis rules that allow search, PageSpeed and AI-search bots.
+sudo python3 update-bots.py"""
+import ipaddress, json, os, subprocess, sys, time, urllib.request
+from pathlib import Path
+
+POLICY = Path(os.getenv("POLICY_PATH", "/etc/anubis/panel-policy.yaml"))
+ENV = Path(os.getenv("ANUBIS_ENV", "/etc/anubis/panel.env"))
+G = "https://developers.google.com/static/crawling/ipranges/common-crawlers.json"
+
+# name, User-Agent, official IP list
+VERIFIED = [
+    ("google", r"Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google", G),
+    ("pagespeed", r"Chrome-Lighthouse|PageSpeed", "https://www.gstatic.com/ipranges/goog.json"),
+    ("bing", r"bingbot", "https://www.bing.com/toolbox/bingbot.json"),
+    ("oai-search", r"OAI-SearchBot", "https://openai.com/searchbot.json"),
+    ("chatgpt-user", r"ChatGPT-User", "https://openai.com/chatgpt-user.json"),
+]
+# Matched by name only (no IP check, can be spoofed). Remove what you don't need.
+BY_NAME = [
+    ("yandex", r"Yandex(Bot|Images|MobileBot|Accessibility)"),
+    ("duckduckgo", r"DuckDuckBot|DuckAssistBot"),
+    ("apple", r"Applebot"),
+    ("claude", r"Claude-User|Claude-SearchBot"),
+    ("perplexity", r"PerplexityBot|Perplexity-User"),
+    ("social-preview", r"facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|TelegramBot"),
+]
+
+# AI training crawlers: blocked (AI search bots are not affected)
+AI_TRAINING = r"GPTBot|ClaudeBot|anthropic-ai|CCBot|Bytespider|Amazonbot|meta-externalagent|Meta-ExternalAgent"
+
+def ranges(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "domain-panel/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        data = json.load(r)
+    out = [str(ipaddress.ip_network(p.get("ipv4Prefix") or p["ipv6Prefix"])) for p in data["prefixes"]]
+    if not out:
+        raise ValueError("empty list")
+    return out
+
+def build(fetch=ranges):
+    bots, failed = [{"import": "(data)/common/keep-internet-working.yaml"}], []
+    bots.append({"name": "deny-ai-training", "user_agent_regex": AI_TRAINING, "action": "DENY"})
+    for name, ua, url in VERIFIED:
+        try:
+            bots.append({"name": f"allow-{name}", "user_agent_regex": ua, "action": "ALLOW", "remote_addresses": fetch(url)})
+        except Exception as e:
+            failed.append(f"{name} ({url}): {e}")
+    bots += [{"name": f"allow-{n}", "user_agent_regex": ua, "action": "ALLOW"} for n, ua in BY_NAME]
+    bots += [{"import": "(data)/bots/_deny-pathological.yaml"},
+             {"name": "browsers", "user_agent_regex": "Mozilla|Opera", "action": "CHALLENGE"}]
+    return {"bots": bots}, failed
+
+def main():
+    policy, failed = build()
+    if failed:      # never apply partial rules that could block bots: keep the old ones
+        sys.exit("Could not download IP lists, nothing changed:\n" + "\n".join(failed))
+    old_policy = POLICY.read_text() if POLICY.exists() else None
+    old_env = ENV.read_text()
+    POLICY.write_text(json.dumps(policy, indent=1))        # JSON is valid YAML
+    POLICY.chmod(0o644)
+    lines = [l for l in old_env.splitlines() if not l.startswith("POLICY_FNAME=")]
+    ENV.write_text("\n".join(lines + [f"POLICY_FNAME={POLICY}"]) + "\n")
+    subprocess.run(["systemctl", "restart", "anubis@panel"], check=False)
+    time.sleep(3)
+    if subprocess.run(["systemctl", "is-active", "--quiet", "anubis@panel"]).returncode:
+        ENV.write_text(old_env)
+        if old_policy is not None:
+            POLICY.write_text(old_policy)
+        subprocess.run(["systemctl", "restart", "anubis@panel"])
+        sys.exit("Anubis failed to start with the new rules; old rules restored. Log: journalctl -u anubis@panel")
+    print("Bot rules updated")
+
+if __name__ == "__main__":
+    main()
