@@ -318,7 +318,9 @@ def proxy(name, d, headers, matcher=""):
     return out + "\t}\n"
 
 def render(name, d):
-    stats.prepare(name)
+    logged = d.get("stats", True)
+    if logged:
+        stats.prepare(name)
     address = name if d["ssl"] else f"http://{name}"
     tls = f"\ttls {CERTS/name}/fullchain.pem {CERTS/name}/privkey.pem\n" if d["ssl"] and custom(name) else ""
     waf = d.get("waf") and d["ssl"] and not d["paused"]
@@ -343,7 +345,7 @@ def render(name, d):
         if waf:
             inner = ["X-Real-IP {header.X-Real-IP}", "X-Forwarded-For {header.X-Real-IP}", "X-Forwarded-Proto https"]
             internal = f"http://{name}:{BACKEND_PORT} {{\n\tbind 127.0.0.1\n{proxy(name, d, inner)}}}\n"
-    out = f"{address} {{\n{tls}{stats.log_block(name)}{body}}}\n"
+    out = f"{address} {{\n{tls}{stats.log_block(name) if logged else ''}{body}}}\n"
     if d.get("www"):
         scheme = "https" if d["ssl"] else "http"
         www = f"www.{name}" if d["ssl"] else f"http://www.{name}"
@@ -489,9 +491,10 @@ def action(body):
             write_conf(name, render(name, domains[name]))
             raise
         domains[name] = d
-    elif act in ("pause", "ssl", "refresh", "www", "waf", "cf"):
+    elif act in ("pause", "ssl", "refresh", "www", "waf", "cf", "stats"):
         d = dict(domains[name])
         if act == "pause": d["paused"] = not d["paused"]
+        if act == "stats": d["stats"] = not d.get("stats", True)
         if act == "ssl":
             if d["ssl"] and d.get("waf"):
                 raise ValueError("Avval WAF'ni o'chiring: u faqat SSL bilan ishlaydi")
@@ -517,6 +520,8 @@ def action(body):
             write_conf(name, render(name, domains[name]))
             raise
         domains[name] = d
+        if act == "stats" and not d["stats"]:
+            stats.forget(name)      # loglar va yig'ilgan raqamlar o'chiriladi
         if d.get("mon", True):
             threading.Thread(target=check, args=(name, d)).start()
     else:
@@ -598,7 +603,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"token_set": bool(cfg["token"]), "chat": cfg["chat"]})
         elif self.path == "/api/domains":
             self.send(200, [{"domain": n, **d, "mon": d.get("mon", True), "interval": d.get("interval", 30),
-                             "monitor": monitor.get(n) if d.get("mon", True) else None, "custom": cert_info(n), "stats": stats.summary(n)} for n, d in list(domains.items())])
+                             "monitor": monitor.get(n) if d.get("mon", True) else None, "custom": cert_info(n), "stats": stats.summary(n) if d.get("stats", True) else None} for n, d in list(domains.items())])
         else:
             self.send(404, {"error": "Topilmadi"})
 

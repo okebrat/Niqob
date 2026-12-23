@@ -72,7 +72,7 @@ def collect(domains):
     with lock:
         for name, d in list(domains.items()):
             path = log_path(name)
-            if not path.exists():
+            if not d.get("stats", True) or not path.exists():
                 continue
             s = data.setdefault(name, {"pos": None, "hours": {}, "ips": {}})
             inode, offset = path.stat().st_ino, 0

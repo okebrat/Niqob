@@ -59,6 +59,7 @@ While you type the domain, the panel shows whether its DNS points to this server
 
 ## Statistics
 Each domain shows today's requests, and `Statistics` gives the last 7 days: requests, traffic sent, unique IPs, 4xx/5xx errors (in the server's time zone).
+Statistics can be switched off per domain (the switch next to today's requests): nothing is counted or logged, and the collected data of that domain is deleted.
 Caddy writes access logs to `/var/log/caddy/niqob/` (rotated, about 60 MB per domain at most); the panel keeps only totals and hashed IPs for the current day. Deleting a domain deletes its logs.
 
 ## Cloudflare
