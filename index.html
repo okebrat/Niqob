@@ -25,6 +25,8 @@ details .grid{align-items:start}
 header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:16px}header h1{margin:0;font-size:24px}header>div{display:flex;gap:8px}header select{padding:10px}
 .spark{display:block;width:96px;height:26px;fill:none;stroke:#10b981;stroke-width:1.5}
 .bars{display:flex;align-items:flex-end;gap:6px;height:150px;margin:16px 0}.bars>div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;font-size:11px;color:#94a3b8}.bars i{display:block;background:#10b981;border-radius:4px 4px 0 0;margin-bottom:4px}
+.bars b{display:block;color:#34d399;font-size:11px;white-space:nowrap;margin-bottom:3px}
+#statsDlg table .sel{background:#064e3b;color:#fff}
 .tabs{display:flex;gap:6px;flex-wrap:wrap}#statsDlg{padding:16px;width:560px;max-width:96vw}#statsDlg table td,#statsDlg table th{padding:8px 3px;font-size:12px;white-space:nowrap;overflow-wrap:normal;text-transform:none;border-bottom:1px solid #334155}#statsDlg table,#statsDlg tbody,#statsDlg tr,#statsDlg td{display:revert}#statsDlg tr{border:0;margin:0;padding:0}#statsDlg td:before{content:none}#statsDlg thead{display:table-header-group}
 .head>div{display:flex;flex-wrap:wrap;gap:8px}
 .scroll{overflow-x:auto}
@@ -184,8 +186,10 @@ function drawStats(){
  $('statsTabs').replaceChildren(...[['requests',"So'rovlar"],['bytes','Trafik'],['ips','Unikal IP']].map(([k,t])=>
   el('button',{type:'button',className:k===statsKey?'on':'',textContent:tr(t),onclick:()=>{statsKey=k;drawStats()}})));
  $('statsBars').replaceChildren(...days.map(d=>{const bar=el('i');bar.style.height=(d[statsKey]/max*100)+'px';
-  return el('div',{title:show(d[statsKey])},bar,d.day)}));
+  return el('div',{title:show(d[statsKey])},el('b',{textContent:d[statsKey]?show(d[statsKey]):''}),bar,d.day)}));
  $('statsRows').replaceChildren(...[...days].reverse().map(d=>el('tr',{},...[d.day,num(d.requests),size(d.bytes),num(d.ips),num(d.e4),num(d.e5)].map(x=>el('td',{textContent:x})))));
+ const col={requests:1,bytes:2,ips:3}[statsKey];
+ for(const r of document.querySelectorAll('#statsDlg tr'))[...r.cells].forEach((c,i)=>c.classList.toggle('sel',i===col));
  $('statsNote').textContent=tr('Server vaqti ({}). Hisob statistika yoqilgan paytdan boshlanadi.',statsData.tz);
 }
 async function openStats(domain){
