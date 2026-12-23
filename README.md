@@ -88,8 +88,9 @@ Per domain: on/off and interval from 10 seconds to 1 hour (default 30 seconds).
 
 ## Telegram alerts
 1. Create a bot with @BotFather and send it /start.
-2. Add `TG_TOKEN=...` and `TG_CHAT=...` to `/etc/domain-panel.env`. Never share or commit the token.
-3. `sudo systemctl restart domain-panel`, then press "Telegram test".
+2. In the panel press `Telegram`, paste the token and press `Save and test`. The chat ID is detected automatically (enter it yourself for a group).
+
+The token is stored on the server in `/opt/domain-panel/telegram.json` (root only) and is never sent back to the browser. `TG_TOKEN` and `TG_CHAT` in `/etc/domain-panel.env` also work; settings saved in the panel take priority. Never share or commit the token.
 
 You get alerts when a monitored site fails twice in a row and when it recovers, and daily when your own certificate has under 14 days left.
 If the server is behind NAT, add `SERVER_IP=...` for the DNS check.
@@ -117,7 +118,7 @@ There is no automatic migration from the earlier Nginx version: install on a cle
 These files hold your settings. They contain secrets, so keep the archive private:
 
 ```
-sudo tar czf niqob-backup.tar.gz /etc/domain-panel.env /opt/domain-panel/domains.json /etc/caddy/panel /etc/caddy/panel-certs
+sudo tar czf niqob-backup.tar.gz --ignore-failed-read /opt/domain-panel/telegram.json /etc/domain-panel.env /opt/domain-panel/domains.json /etc/caddy/panel /etc/caddy/panel-certs
 ```
 
 To restore, run `install.sh` on a clean server (answer `y` to the public panel question, and to Anubis if you used WAF), unpack with `sudo tar xzf niqob-backup.tar.gz -C /`, then `sudo systemctl restart domain-panel caddy`. If the server IP changed, run `public-panel.sh` and update the DNS records.

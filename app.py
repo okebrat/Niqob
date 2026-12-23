@@ -19,8 +19,6 @@ DOMAIN_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a
 
 ANUBIS_PORT = 8923      # Caddy -> Anubis
 BACKEND_PORT = 8924     # Anubis -> Caddy (ichki) -> origin
-TG_TOKEN = os.getenv("TG_TOKEN", "")
-TG_CHAT = os.getenv("TG_CHAT", "")
 PANEL_LANG = os.getenv("PANEL_LANG", "en")   # Telegram xabarlari tili: uz, en, ru
 
 def L(uz, en, ru):
@@ -28,6 +26,7 @@ def L(uz, en, ru):
 lock = threading.Lock()
 anubis_lock = threading.Lock()
 CF_FILE = DATA.parent / "cloudflare-ips.txt"
+TG_FILE = DATA.parent / "telegram.json"     # panelda kiritilgan Telegram sozlamasi
 CF_URLS = ("https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6")
 ANUBIS_ENV = Path("/etc/anubis/panel.env")
 fails = {}       # parol taxmin qilishga qarshi: ip -> [urinishlar, blok tugash vaqti]
@@ -67,17 +66,61 @@ def run(*cmd):
     if p.returncode:
         raise RuntimeError((p.stderr or p.stdout).strip()[-600:])
 
-def notify(text):
-    """Telegramga xabar yuboradi. Muvaffaqiyatli bo'lsa True."""
-    if not (TG_TOKEN and TG_CHAT):
-        return False
-    data = urllib.parse.urlencode({"chat_id": TG_CHAT, "text": text}).encode()
+def tg_load():
+    """Panelda saqlangan sozlama; bo'lmasa /etc/domain-panel.env dagi TG_TOKEN/TG_CHAT."""
+    if TG_FILE.exists():
+        return json.loads(TG_FILE.read_text())
+    return {"token": os.getenv("TG_TOKEN", ""), "chat": os.getenv("TG_CHAT", "")}
+
+def tg_call(token, method, params=None):
+    data = urllib.parse.urlencode(params or {}).encode()
     try:
-        with urllib.request.urlopen(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage", data, timeout=10):
-            return True
+        with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/{method}", data, timeout=10) as r:
+            return json.load(r)["result"]
     except Exception as e:
         print("Telegram xatosi:", type(e).__name__, file=sys.stderr)   # token logga tushmasin
+        return None
+
+def notify(text, cfg=None):
+    """Telegramga xabar yuboradi. Muvaffaqiyatli bo'lsa True."""
+    cfg = cfg or tg_load()
+    if not (cfg["token"] and cfg["chat"]):
         return False
+    return tg_call(cfg["token"], "sendMessage", {"chat_id": cfg["chat"], "text": text}) is not None
+
+def tg_write(cfg):
+    tmp = TG_FILE.with_suffix(".tmp")
+    tmp.touch(mode=0o600)
+    tmp.chmod(0o600)
+    tmp.write_text(json.dumps(cfg))
+    tmp.replace(TG_FILE)
+
+def tg_save(body):
+    """Panel orqali sozlash. Sinov xabari ketsagina saqlanadi."""
+    if body.get("remove"):
+        return tg_write({"token": "", "chat": ""})
+    old = tg_load()
+    token = str(body.get("token") or "").strip() or old["token"]
+    chat = str(body.get("chat") or "").strip()
+    if not re.fullmatch(r"\d{5,20}:[A-Za-z0-9_-]{30,80}", token):
+        raise ValueError("Bot tokeni noto'g'ri")
+    if not chat and token == old["token"]:
+        chat = old["chat"]
+    if not chat:    # botga yozgan oxirgi shaxsiy chat
+        updates = tg_call(token, "getUpdates")
+        if updates is None:
+            raise ValueError("Telegram tokenni qabul qilmadi")
+        chats = [u["message"]["chat"] for u in updates if u.get("message")]
+        chats = [c for c in chats if c.get("type") == "private"]
+        if not chats:
+            raise ValueError("Chat topilmadi. Avval botingizga /start yuboring")
+        chat = str(chats[-1]["id"])
+    if not re.fullmatch(r"-?\d{1,20}|@[A-Za-z0-9_]{4,32}", chat):
+        raise ValueError("Chat ID noto'g'ri")
+    cfg = {"token": token, "chat": chat}
+    if not notify(L("Domen proxy panel: test xabari", "Domain proxy panel: test message", "Панель прокси доменов: тестовое сообщение"), cfg):
+        raise ValueError("Xabar yuborilmadi. Token va chat ID ni tekshiring")
+    tg_write(cfg)
 
 def track(name, online):
     s = alerts.setdefault(name, {"fails": 0, "down": False})
@@ -538,6 +581,9 @@ class Handler(BaseHTTPRequestHandler):
             if name not in domains:
                 return self.send(404, {"error": "Topilmadi"})
             self.send(200, stats.detail(name))
+        elif self.path == "/api/tg":        # tokenning o'zi brauzerga qaytarilmaydi
+            cfg = tg_load()
+            self.send(200, {"token_set": bool(cfg["token"]), "chat": cfg["chat"]})
         elif self.path == "/api/domains":
             self.send(200, [{"domain": n, **d, "mon": d.get("mon", True), "interval": d.get("interval", 30),
                              "monitor": monitor.get(n) if d.get("mon", True) else None, "custom": cert_info(n), "stats": stats.summary(n)} for n, d in list(domains.items())])
@@ -560,9 +606,9 @@ class Handler(BaseHTTPRequestHandler):
                     sessions.pop(token_key(self.token()), None)
                     save_sessions()
                 return self.send(200, {"ok": True}, cookie=self.cookie("", 0))
-            if self.path == "/api/tgtest":
-                if not notify(L("Domen proxy panel: test xabari", "Domain proxy panel: test message", "Панель прокси доменов: тестовое сообщение")):
-                    raise ValueError("Yuborilmadi. TG_TOKEN va TG_CHAT ni tekshiring")
+            if self.path == "/api/tg":
+                with lock:
+                    tg_save(body)
                 return self.send(200, {"ok": True})
             if self.path == "/api/anubis":
                 if not DRY:

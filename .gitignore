@@ -6,3 +6,4 @@ certs/
 *.pem
 *.key
 __pycache__/
+telegram.json
