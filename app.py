@@ -409,10 +409,8 @@ def monitor_loop():
                 threading.Thread(target=check, args=(name, d), daemon=True).start()
         time.sleep(1)
 
-def add(body):
-    name = str(body.get("domain", "")).strip().lower()
-    if not DOMAIN_RE.match(name):
-        raise ValueError("Domen noto'g'ri (masalan: example.com)")
+def origin(body):
+    """Origin IP va portni tekshiradi."""
     try:
         ip = str(ipaddress.ip_address(str(body.get("ip", "")).strip()))
     except ValueError:
@@ -427,6 +425,13 @@ def add(body):
         port = 0
     if not 1 <= port <= 65535:
         raise ValueError("Port 1-65535 oralig'ida bo'lsin")
+    return ip, port
+
+def add(body):
+    name = str(body.get("domain", "")).strip().lower()
+    if not DOMAIN_RE.match(name):
+        raise ValueError("Domen noto'g'ri (masalan: example.com)")
+    ip, port = origin(body)
     www = bool(body.get("www")) and not name.startswith("www.")
     taken = set(domains) | {f"www.{n}" for n, x in domains.items() if x.get("www")}
     if name in taken or (www and f"www.{name}" in taken):
@@ -491,9 +496,12 @@ def action(body):
             write_conf(name, render(name, domains[name]))
             raise
         domains[name] = d
-    elif act in ("pause", "ssl", "refresh", "www", "waf", "cf", "stats"):
+    elif act in ("pause", "ssl", "refresh", "www", "waf", "cf", "stats", "edit"):
         d = dict(domains[name])
         if act == "pause": d["paused"] = not d["paused"]
+        if act == "edit":
+            d["ip"], d["port"] = origin(body)
+            monitor.pop(name, None)
         if act == "stats": d["stats"] = not d.get("stats", True)
         if act == "ssl":
             if d["ssl"] and d.get("waf"):

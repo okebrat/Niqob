@@ -53,6 +53,7 @@ While you type the domain, the panel shows whether its DNS points to this server
 
 ## Manage a domain
 - **Pause / Resume:** visitors get error 503 while paused. Nothing is deleted.
+- **IP / port:** change the origin when the site moves to another server. Statistics and certificate are kept.
 - **Reapply settings:** writes the domain's Caddy config again and reloads Caddy.
 - **SSL, www, CF, WAF:** switch each on or off per domain. WAF needs SSL.
 - **Delete:** removes the config, statistics, logs and uploaded certificate. **First point the DNS A record back to the site server**, otherwise the site stops opening.
