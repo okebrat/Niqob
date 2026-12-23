@@ -7,8 +7,15 @@
 A small reverse proxy panel: add domains, automatic SSL, monitoring, Telegram alerts, optional Anubis bot protection.
 Interface: English (default), Uzbek, Russian.
 
+> **Status: early testing.** Not yet verified on a production server. Try it on a test server first.
+
 ## Install (clean Ubuntu/Debian VPS, ports 80 and 443 open)
-1. Copy the files to the server and run `sudo bash install.sh`. It asks for a panel password.
+1. As root, run:
+
+```
+apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.git && cd Niqob && bash install.sh
+```
+
 2. On your computer: `ssh -L 8088:127.0.0.1:8088 root@SERVER_IP`, then open http://localhost:8088 (login `admin`).
 
 The panel listens only on 127.0.0.1. Do not expose it to the internet.
@@ -65,3 +72,6 @@ If another proxy (e.g. Cloudflare) sits in front of the panel, IP checks fail un
 `sudo cp app.py index.html /opt/domain-panel/ && sudo systemctl restart domain-panel`
 
 There is no automatic migration from the earlier Nginx version: install on a clean server and add the domains again.
+
+## License
+MIT
