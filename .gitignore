@@ -8,4 +8,4 @@ certs/
 __pycache__/
 telegram.json
 lang.txt
-niqob-backup.tar.gz
+*.tar.gz
