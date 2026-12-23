@@ -22,10 +22,20 @@ BACKEND_PORT = 8924     # Anubis -> Caddy (ichki) -> origin
 PANEL_LANG = os.getenv("PANEL_LANG", "en")   # Telegram xabarlari tili: uz, en, ru
 
 def L(uz, en, ru):
-    return {"uz": uz, "ru": ru}.get(PANEL_LANG, en)
+    """Panelda oxirgi tanlangan til; tanlanmagan bo'lsa PANEL_LANG."""
+    try:
+        lang = LANG_FILE.read_text().strip()
+    except OSError:
+        lang = PANEL_LANG
+    return {"uz": uz, "ru": ru}.get(lang, en)
+
+def set_lang(lang):
+    if lang in ("uz", "en", "ru"):
+        LANG_FILE.write_text(lang)
 lock = threading.Lock()
 anubis_lock = threading.Lock()
 CF_FILE = DATA.parent / "cloudflare-ips.txt"
+LANG_FILE = DATA.parent / "lang.txt"
 TG_FILE = DATA.parent / "telegram.json"     # panelda kiritilgan Telegram sozlamasi
 CF_URLS = ("https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6")
 ANUBIS_ENV = Path("/etc/anubis/panel.env")
@@ -553,7 +563,9 @@ class Handler(BaseHTTPRequestHandler):
             count += 1
             fails[ip] = (0, time.monotonic() + 900) if count >= 5 else (count, 0)
             if count >= 5:
-                threading.Thread(target=notify, args=(f"Panel: 5 failed logins from {ip}, blocked for 15 minutes",), daemon=True).start()
+                threading.Thread(target=notify, args=(L(f"Panel: {ip} dan 5 marta xato kirish, 15 daqiqaga bloklandi",
+                                                  f"Panel: 5 failed logins from {ip}, blocked for 15 minutes",
+                                                  f"Панель: 5 неудачных входов с {ip}, блокировка на 15 минут"),), daemon=True).start()
             time.sleep(1)
             return self.send(401, {"error": "Wrong login or password"})
         fails.pop(ip, None)
@@ -606,7 +618,11 @@ class Handler(BaseHTTPRequestHandler):
                     sessions.pop(token_key(self.token()), None)
                     save_sessions()
                 return self.send(200, {"ok": True}, cookie=self.cookie("", 0))
+            if self.path == "/api/lang":
+                set_lang(body.get("lang"))
+                return self.send(200, {"ok": True})
             if self.path == "/api/tg":
+                set_lang(body.get("lang"))
                 with lock:
                     tg_save(body)
                 return self.send(200, {"ok": True})

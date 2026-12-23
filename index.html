@@ -274,7 +274,7 @@ $('privacy').onclick=()=>document.body.classList.toggle('private');
 $('tg').onclick=async()=>{try{const c=await api('/api/tg');$('tgForm').reset();$('tgToken').placeholder='';$('tgMore').open=false;tgChatId=c.chat;const on=c.token_set&&!!c.chat;$('tgOn').hidden=!on;$('tgSetup').hidden=on;$('tgDlg').showModal();document.activeElement?.blur()}catch(e){fail(e.message)}};
 let tgChatId='';
 async function saveTg(body,done){
- try{await api('/api/tg',body);$('tgDlg').close();toast(tr(done),true)}catch(e){$('tgDlg').close();fail(e.message)}}
+ try{await api('/api/tg',{...body,lang});$('tgDlg').close();toast(tr(done),true)}catch(e){$('tgDlg').close();fail(e.message)}}
 $('tgTest').onclick=()=>saveTg({},'Xabar yuborildi');
 $('tgChange').onclick=()=>{$('tgOn').hidden=true;$('tgSetup').hidden=false;$('tgChat').value=tgChatId;$('tgToken').placeholder='••••••••';   // bo'sh qolsa saqlangan token qoladi
  $('tgMore').open=tgChatId.startsWith('-')||tgChatId.startsWith('@')};
@@ -287,6 +287,6 @@ $('domain').onchange=async()=>{
   $('dns').textContent=r.cloudflare?tr('Cloudflare aniqlandi'):r.ok?tr('✅ DNS shu serverga qaragan'):tr('⚠️ DNS: {} (server IP: {})',r.ips.join(', ')||tr('topilmadi'),r.server||tr("noma'lum"))}
  catch(e){$('dns').textContent=trMsg(e.message)}
 };
-$('lang').onchange=e=>{setLang(e.target.value);e.target.blur();$('domain').onchange();load()};
+$('lang').onchange=e=>{setLang(e.target.value);api('/api/lang',{lang}).catch(()=>{});e.target.blur();$('domain').onchange();load()};
 setLang(lang);load();setInterval(load,5000);
 </script></body></html>

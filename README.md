@@ -73,7 +73,7 @@ Turn **SSL on** for the domain in the panel (or upload your own certificate, e.g
 This is not DDoS protection or a CDN cache.
 
 ## Language
-Choose it in the panel; the browser remembers it. Telegram message language: `PANEL_LANG=en|uz|ru` in `/etc/domain-panel.env`.
+Choose it in the panel; the browser remembers it. Telegram messages use the language last chosen in the panel (before that, `PANEL_LANG=en|uz|ru` from `/etc/domain-panel.env`).
 
 ## Change the password
 Edit `PANEL_PASSWORD` in `/etc/domain-panel.env`, then `sudo systemctl restart domain-panel`.
