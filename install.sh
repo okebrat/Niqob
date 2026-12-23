@@ -3,6 +3,13 @@
 set -e
 [ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
 SRC="$(cd "$(dirname "$0")" && pwd)"
+# supported: Ubuntu 24.04+ and Debian 12+ (older releases may have no Caddy package)
+OS_ID="$(. "${OS_RELEASE:-/etc/os-release}"; echo "$ID")"
+OS_VER="$(. "${OS_RELEASE:-/etc/os-release}"; echo "${VERSION_ID:-0}")"
+case "$OS_ID" in ubuntu) MIN=24.04 ;; debian) MIN=12 ;; *) MIN="" ;; esac
+if [ -z "$MIN" ] || ! dpkg --compare-versions "$OS_VER" ge "$MIN"; then
+  echo "Unsupported system: $OS_ID $OS_VER. Use Ubuntu 24.04+ or Debian 12+."; exit 1
+fi
 # Use a separate server only: stop if another program holds 80/443
 if ss -ltnp | grep -E ':(80|443) ' | grep -v '"caddy"'; then
   echo "Port 80/443 is busy. Install the panel on a clean separate server, not on your website server."; exit 1
