@@ -42,14 +42,14 @@ CPU, RAM and disk figures are estimates, not measured. All traffic passes throug
 apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.git && cd Niqob && bash install.sh
 ```
 
-   The installer asks for a panel password: letters and digits only, **at least 12** for the public panel (8 if you keep it private). Remember it, it is not shown again.
+   The installer asks for a panel password: **at least 12** characters, letters and digits only. Remember it, it is not shown again.
 2. Open `https://SERVER_IP:8443` (login `admin`).
 
 ## Panel access
 `install.sh` publishes the panel at `https://SERVER_IP:8443` with a Let's Encrypt certificate for the IP address. It is valid for about 6 days and Caddy renews it automatically. No domain is needed. Later: `sudo bash public-panel.sh`.
 
 - Ports 80 and 8443 must be reachable. Caddy is upgraded to the official release (2.10+).
-- You sign in on the panel's own login page ("remember me" keeps you in for 30 days). The password (letters and digits) must be at least 12 characters for a public panel, 8 for a private one. After 5 failed logins an IP is blocked for 15 minutes.
+- You sign in on the panel's own login page ("remember me" keeps you in for 30 days). The password is at least 12 characters (letters and digits). After 5 failed logins an IP is blocked for 15 minutes.
 - If the server IP changes, run `public-panel.sh` again.
 - **Optional private panel**: answer `n` during install. The panel is then not reachable from the internet. If you have a browser **on the server itself** (home server, desktop), just open http://localhost:8088. From **your own computer** use SSH: run `ssh -L 8088:127.0.0.1:8088 root@SERVER_IP`, keep it open and go to http://localhost:8088. To open it publicly later: `sudo bash public-panel.sh`.
 
