@@ -180,21 +180,21 @@ function spark(values){
  const max=Math.max(1,...values),t=document.createElement('template');
  t.innerHTML=`<svg class="spark" viewBox="0 0 96 26" aria-hidden="true"><polyline points="${values.map((v,i)=>`${(i*96/23).toFixed(1)},${(24-v/max*22).toFixed(1)}`).join(' ')}"/></svg>`;
  return t.content.firstChild}
-let statsData,statsKey='requests';
+let statsData,statsKey='requests',statsSel=false;   // statsSel: ustun foydalanuvchi tanlagandagina bo'yaladi
 function drawStats(){
  const days=statsData.days,max=Math.max(1,...days.map(d=>d[statsKey])),show=statsKey==='bytes'?size:num;
  $('statsTabs').replaceChildren(...[['requests',"So'rovlar"],['bytes','Trafik'],['ips','Unikal IP']].map(([k,t])=>
-  el('button',{type:'button',className:k===statsKey?'on':'',textContent:tr(t),onclick:()=>{statsKey=k;drawStats()}})));
+  el('button',{type:'button',className:statsSel&&k===statsKey?'on':'',textContent:tr(t),onclick:()=>{statsSel=!(statsSel&&statsKey===k);statsKey=statsSel?k:'requests';drawStats()}})));
  $('statsBars').replaceChildren(...days.map(d=>{const bar=el('i');bar.style.height=(d[statsKey]/max*100)+'px';
   return el('div',{title:show(d[statsKey])},el('b',{textContent:d[statsKey]?show(d[statsKey]):''}),bar,d.day)}));
  $('statsRows').replaceChildren(...[...days].reverse().map(d=>el('tr',{},...[d.day,num(d.requests),size(d.bytes),num(d.ips),num(d.e4),num(d.e5)].map(x=>el('td',{textContent:x})))));
- const col={requests:1,bytes:2,ips:3}[statsKey];
+ const col=statsSel?{requests:1,bytes:2,ips:3}[statsKey]:-1;
  for(const r of document.querySelectorAll('#statsDlg tr'))[...r.cells].forEach((c,i)=>c.classList.toggle('sel',i===col));
  $('statsNote').textContent=tr('Server vaqti ({}). Hisob statistika yoqilgan paytdan boshlanadi.',statsData.tz);
 }
 async function openStats(domain){
  try{statsData=await api('/api/stats?domain='+encodeURIComponent(domain))}catch(e){return fail(e.message)}
- $('statsTitle').textContent=tr('{}: statistika',domain);drawStats();$('statsDlg').showModal()}
+ $('statsTitle').textContent=tr('{}: statistika',domain);statsKey='requests';statsSel=false;drawStats();$('statsDlg').showModal();document.activeElement?.blur()}
 function pauseButton(d){
  const b=action(d,d.paused?'play':'pause',d.paused?'Davom ettirish':'Pauza','pause');
  if(d.paused)b.dataset.resume='1';
