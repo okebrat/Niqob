@@ -9,6 +9,7 @@ main{max-width:1700px;margin:auto}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px 26px;align-items:end}
 label{display:block;font-weight:600;margin-bottom:8px}
 [hidden]{display:none!important}
+.close{text-align:center;margin-bottom:0}.close button{min-width:160px}
 #tgForm p.row{display:flex;flex-wrap:wrap;gap:8px}#tgForm details{margin-top:12px}
 input[type=text],input[type=number],input[type=password]{width:100%;background:#0f172a;border:1px solid #334155;border-radius:10px;color:#fff;padding:15px 18px;font:inherit}
 small{display:block;color:#94a3b8;margin-top:8px}
@@ -81,7 +82,7 @@ td button.stat{background:none;border:1px solid #334155;border-radius:10px;paddi
  <label for="cert2">Sertifikat (.crt / .pem)</label><input type="file" id="cert2" accept=".crt,.pem,.cer"><textarea id="cert2t" rows="3" placeholder="-----BEGIN CERTIFICATE-----" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
  <label for="chain2">CA zanjiri (ca-bundle, ixtiyoriy)</label><input type="file" id="chain2" accept=".crt,.pem,.cer,.ca-bundle,.ca"><textarea id="chain2t" rows="3" placeholder="-----BEGIN CERTIFICATE-----" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
  <label for="key2">Maxfiy kalit (.key)</label><input type="file" id="key2" accept=".key,.pem"><textarea id="key2t" rows="3" placeholder="-----BEGIN PRIVATE KEY-----" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
- <p><button class="blue">Yuklash</button> <button type="button" id="le">Avtomatik SSL'ga qaytish</button> <button type="button" id="cancel">Bekor qilish</button></p>
+ <p><button class="blue">Yuklash</button> <button type="button" id="le">Avtomatik SSL'ga qaytish</button></p><p class="close"><button type="button" id="cancel">Bekor qilish</button></p>
 </form></dialog>
 <dialog id="tgDlg"><form id="tgForm">
  <h3>Telegram ogohlantirishlari</h3>
@@ -91,11 +92,11 @@ td button.stat{background:none;border:1px solid #334155;border-radius:10px;paddi
   <label for="tgToken">Bot tokeni</label><input type="password" id="tgToken" autocomplete="new-password" spellcheck="false" autocapitalize="off">
   <details id="tgMore"><summary>Guruh yoki kanalga yuborish</summary><label for="tgChat">Chat ID</label><input type="text" id="tgChat" autocomplete="off" spellcheck="false" autocapitalize="off"></details>
   <p class="row"><button class="blue">Ulash</button></p></div>
- <p class="row"><button type="button" id="tgClose">Yopish</button></p>
+ <p class="close"><button type="button" id="tgClose">Yopish</button></p>
 </form></dialog>
 <dialog id="statsDlg"><h3 id="statsTitle"></h3><div class="tabs" id="statsTabs"></div><div class="bars" id="statsBars"></div>
 <table><thead><tr><th>Kun</th><th>So'rovlar</th><th>Trafik</th><th>Unikal IP</th><th>4xx</th><th>5xx</th></tr></thead><tbody id="statsRows"></tbody></table>
-<small id="statsNote"></small><p style="text-align:center"><button type="button" id="statsClose" style="min-width:160px">Yopish</button></p></dialog>
+<small id="statsNote"></small><p class="close"><button type="button" id="statsClose">Yopish</button></p></dialog>
 <div id="msg" role="alert"></div><div id="busy" role="status"></div>
 <script>
 const $=id=>document.getElementById(id);
