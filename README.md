@@ -81,6 +81,8 @@ Edit `PANEL_PASSWORD` in `/etc/domain-panel.env`, then `sudo systemctl restart d
 ## SSL
 Caddy obtains and renews certificates itself. If one is not issued, the panel shows no error: check `journalctl -u caddy`.
 
+If the DNS is pointed late, Caddy keeps retrying for up to 30 days with growing pauses. To get the certificate at once (or after 30 days), run `sudo systemctl restart caddy`.
+
 **Own certificate:** when adding a domain, or later with the `Certificate` button, give the certificate, the CA chain (optional if the certificate file is already a full chain) and an unencrypted private key. Choose files or paste the PEM text; pasted text wins. Renew it manually. You can switch back to automatic SSL at any time.
 
 ## Monitoring
