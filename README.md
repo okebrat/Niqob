@@ -48,9 +48,9 @@ You get alerts when a monitored site fails twice in a row and when it recovers, 
 If the server is behind NAT, add `SERVER_IP=...` for the DNS check.
 
 ## Anubis (bot protection)
-1. Download the `.deb` for your server from https://github.com/TecharoHQ/anubis/releases
-2. `sudo bash install-anubis.sh ./anubis_..._amd64.deb`
-3. Turn on WAF for a domain (SSL must be on).
+Answer `y` to the Anubis question in `install.sh`: it downloads the latest release from the official GitHub repo and checks its SHA-256.
+Manual way: download the `.deb` from https://github.com/TecharoHQ/anubis/releases and run `sudo bash install-anubis.sh ./anubis_..._amd64.deb`.
+Then turn on WAF for a domain (SSL must be on).
 
 This is **not** a full WAF: it does not stop SQL injection or XSS. After enabling it, check APIs, webhooks and mobile apps.
 

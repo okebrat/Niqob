@@ -15,6 +15,7 @@ read -rsp "Panel password (at least 8 characters, letters and digits only): " PW
 read -rp "Email for SSL notices: " MAIL
 read -rp "Telegram message language (en, uz, ru) [en]: " LANGX
 [[ "$LANGX" =~ ^(uz|ru)$ ]] || LANGX=en
+read -rp "Install Anubis bot protection (WAF)? (y/n) [n]: " WANT_ANUBIS
 (umask 077; printf 'PANEL_PASSWORD=%s\nPANEL_LANG=%s\n' "$PW" "$LANGX" > /etc/domain-panel.env)
 install -d -m 755 /etc/caddy/panel
 install -d -m 750 -g caddy /etc/caddy/panel-certs
@@ -38,3 +39,14 @@ systemctl reload caddy
 systemctl enable domain-panel
 systemctl restart domain-panel
 echo "Done. On your computer: ssh -L 8088:127.0.0.1:8088 root@SERVER_IP  then open http://localhost:8088 (login: admin)"
+
+# optional Anubis: a failure here does not break the panel
+if [[ "$WANT_ANUBIS" =~ ^[Yy]$ ]]; then
+  TMP="$(mktemp -d)"; chmod 755 "$TMP"
+  if DEB="$(python3 -I "$SRC/get-anubis.py" "$(dpkg --print-architecture)" "$TMP")" && bash "$SRC/install-anubis.sh" "$DEB"; then
+    echo "Anubis installed. Turn on WAF per domain in the panel."
+  else
+    echo "Anubis was NOT fully installed (the panel works). See the Anubis section in README.md."
+  fi
+  rm -rf "$TMP"
+fi
