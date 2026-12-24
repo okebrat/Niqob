@@ -30,7 +30,7 @@ BY_NAME = [
 AI_TRAINING = r"GPTBot|ClaudeBot|anthropic-ai|CCBot|Bytespider|Amazonbot|meta-externalagent|Meta-ExternalAgent"
 
 def ranges(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "domain-panel/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "niqob/1.0"})
     with urllib.request.urlopen(req, timeout=20) as r:
         data = json.load(r)
     out = [str(ipaddress.ip_network(p.get("ipv4Prefix") or p["ipv6Prefix"])) for p in data["prefixes"]]

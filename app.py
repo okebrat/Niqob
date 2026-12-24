@@ -77,7 +77,7 @@ def run(*cmd):
         raise RuntimeError((p.stderr or p.stdout).strip()[-600:])
 
 def tg_load():
-    """Panelda saqlangan sozlama; bo'lmasa /etc/domain-panel.env dagi TG_TOKEN/TG_CHAT."""
+    """Panelda saqlangan sozlama; bo'lmasa /etc/niqob.env dagi TG_TOKEN/TG_CHAT."""
     if TG_FILE.exists():
         return json.loads(TG_FILE.read_text())
     return {"token": os.getenv("TG_TOKEN", ""), "chat": os.getenv("TG_CHAT", "")}

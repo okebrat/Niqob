@@ -94,10 +94,10 @@ Turn **SSL on** for the domain in the panel (or upload your own certificate, e.g
 This is not DDoS protection or a CDN cache.
 
 ## Language
-Choose it in the panel; the browser remembers it. Telegram messages use the language last chosen in the panel (before that, `PANEL_LANG=en|uz|ru` from `/etc/domain-panel.env`).
+Choose it in the panel; the browser remembers it. Telegram messages use the language last chosen in the panel (before that, `PANEL_LANG=en|uz|ru` from `/etc/niqob.env`).
 
 ## Change the password
-Edit `PANEL_PASSWORD` in `/etc/domain-panel.env`, then `sudo systemctl restart domain-panel`.
+Edit `PANEL_PASSWORD` in `/etc/niqob.env`, then `sudo systemctl restart niqob`.
 
 ## SSL
 The domain list shows how many days the certificate has left (yellow under 14 days), or that there is no valid certificate yet. It is read from the certificate the panel server is serving, checked hourly.
@@ -115,7 +115,7 @@ Per domain: on/off and interval from 10 seconds to 1 hour (default 30 seconds).
 1. Create a bot with @BotFather and send it /start.
 2. In the panel press `Telegram`, paste the token and press `Connect`. The chat ID is detected automatically; enter it yourself only to send to a group or channel.
 
-The token is stored on the server in `/opt/domain-panel/telegram.json` (root only) and is never sent back to the browser. `TG_TOKEN` and `TG_CHAT` in `/etc/domain-panel.env` also work; settings saved in the panel take priority. Never share or commit the token.
+The token is stored on the server in `/opt/niqob/telegram.json` (root only) and is never sent back to the browser. `TG_TOKEN` and `TG_CHAT` in `/etc/niqob.env` also work; settings saved in the panel take priority. Never share or commit the token.
 
 You get alerts when a monitored site fails twice in a row and when it recovers, and daily when your own certificate has under 14 days left.
 If the server is behind NAT, add `SERVER_IP=...` for the DNS check.
@@ -127,7 +127,7 @@ Then turn on WAF for a domain (SSL must be on). If Anubis is missing, the panel 
 
 This is **not** a full WAF: it does not stop SQL injection or XSS. After enabling it, check APIs, webhooks and mobile apps.
 
-The installer adds rules (refresh: `sudo domain-panel-bots`):
+The installer adds rules (refresh: `sudo niqob-bots`):
 - Blocked: AI training crawlers (GPTBot, ClaudeBot, CCBot, Bytespider and others).
 - Allowed after an IP check: Google, PageSpeed, Bing, OpenAI search.
 - Allowed by name only (can be spoofed): Yandex, DuckDuckGo, Apple, Claude search, Perplexity, social previews.
@@ -136,6 +136,8 @@ Behind Cloudflare, enable Cloudflare mode, otherwise the bot IP checks see Cloud
 
 ## Update
 `cd ~/Niqob && git pull && bash update.sh`
+
+Installed when the service was still called `domain-panel`? The same command renames it to `niqob` (`/opt/niqob`, `/etc/niqob.env`); domains, settings and password are kept, sites stay up. Back up first: `bash migrate.sh export /root/niqob-backup.tar.gz`, run **before** `git pull`.
 
 At the bottom of the panel, `Check for updates` compares the installed version with GitHub and shows this command if there is a newer one. The panel never updates itself. A documentation-only change also counts as newer.
 
@@ -169,9 +171,9 @@ rm -f ~/niqob-backup.tar.gz ~/Niqob/niqob-backup.tar.gz
 **First point every domain's DNS back to its site server**: this stops the proxy.
 
 ```
-sudo systemctl disable --now domain-panel
+sudo systemctl disable --now niqob
 sudo systemctl disable --now anubis@panel    # only if Anubis was installed
-sudo rm -rf /etc/systemd/system/domain-panel.service /opt/domain-panel /etc/domain-panel.env /etc/caddy/panel /etc/caddy/panel-certs /var/log/caddy/niqob /etc/cron.weekly/domain-panel-bots /usr/local/sbin/domain-panel-bots
+sudo rm -rf /etc/systemd/system/niqob.service /opt/niqob /etc/niqob.env /etc/caddy/panel /etc/caddy/panel-certs /var/log/caddy/niqob /etc/cron.weekly/niqob-bots /usr/local/sbin/niqob-bots
 sudo cp /etc/caddy/Caddyfile.orig /etc/caddy/Caddyfile
 sudo systemctl daemon-reload && sudo systemctl restart caddy
 ```

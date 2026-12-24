@@ -14,10 +14,11 @@ fi
 if ss -ltnp | grep -E ':(80|443) ' | grep -v '"caddy"'; then
   echo "Port 80/443 is busy. Install the panel on a clean separate server, not on your website server."; exit 1
 fi
+bash "$SRC/rename.sh"
 apt-get update && apt-get install -y caddy python3 openssl
-install -d -m 700 /opt/domain-panel
-install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/domain-panel/
-git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD > /opt/domain-panel/commit 2>/dev/null || rm -f /opt/domain-panel/commit
+install -d -m 700 /opt/niqob
+install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/niqob/
+git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD > /opt/niqob/commit 2>/dev/null || rm -f /opt/niqob/commit
 read -rsp "Panel password (at least 12 characters, letters and digits only): " PW; echo
 [[ "$PW" =~ ^[A-Za-z0-9]{12,}$ ]] || { echo "Password does not meet the rules"; exit 1; }
 read -rp "Email for SSL account (optional, press Enter to skip): " MAIL
@@ -27,19 +28,19 @@ read -rp "Install Anubis bot protection (WAF)? (y/n) [n]: " WANT_ANUBIS
 echo "Panel access:  y = https://SERVER_IP:8443 (opens in any browser)"
 echo "               n = private: http://localhost:8088 on the server itself or through an SSH tunnel"
 read -rp "Open the panel at https://SERVER_IP:8443 ? (y/n) [y]: " WANT_PUBLIC
-(umask 077; printf 'PANEL_PASSWORD=%s\nPANEL_LANG=%s\n' "$PW" "$LANGX" > /etc/domain-panel.env)
+(umask 077; printf 'PANEL_PASSWORD=%s\nPANEL_LANG=%s\n' "$PW" "$LANGX" > /etc/niqob.env)
 install -d -m 755 /etc/caddy/panel
 install -d -m 750 -g caddy /etc/caddy/panel-certs
 [ -f /etc/caddy/Caddyfile.orig ] || cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.orig
 { [ -n "$MAIL" ] && printf '{\n\temail %s\n}\n' "$MAIL"; echo 'import /etc/caddy/panel/*.caddy'; } > /etc/caddy/Caddyfile
 chmod 644 /etc/caddy/Caddyfile
-cat > /etc/systemd/system/domain-panel.service <<UNIT
+cat > /etc/systemd/system/niqob.service <<UNIT
 [Unit]
-Description=Domain proxy panel
+Description=Niqob proxy panel
 After=network.target caddy.service
 [Service]
-EnvironmentFile=/etc/domain-panel.env
-ExecStart=/usr/bin/python3 /opt/domain-panel/app.py
+EnvironmentFile=/etc/niqob.env
+ExecStart=/usr/bin/python3 /opt/niqob/app.py
 Restart=always
 [Install]
 WantedBy=multi-user.target
@@ -47,8 +48,8 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now caddy
 systemctl reload caddy
-systemctl enable domain-panel
-systemctl restart domain-panel
+systemctl enable niqob
+systemctl restart niqob
 # optional Anubis: a failure here does not break the panel
 if [[ "$WANT_ANUBIS" =~ ^[Yy]$ ]]; then
   TMP="$(mktemp -d)"; chmod 755 "$TMP"

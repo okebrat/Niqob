@@ -4,7 +4,8 @@
 set -e
 [ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
 SRC="$(cd "$(dirname "$0")" && pwd)"
-ENVF=/etc/domain-panel.env
+bash "$SRC/rename.sh"
+ENVF=/etc/niqob.env
 [ -f "$ENVF" ] || { echo "Install the panel first: bash install.sh"; exit 1; }
 
 DETECTED="$(ip -4 route get 1.1.1.1 | grep -oP 'src \K[0-9.]+')"
@@ -32,8 +33,8 @@ apt-get update
 apt-get install -y -o Dpkg::Options::=--force-confold caddy
 dpkg --compare-versions "$(dpkg-query -W -f='${Version}' caddy)" ge 2.10 || { echo "Caddy 2.10+ was not installed"; exit 1; }
 
-install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/domain-panel/
-git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD > /opt/domain-panel/commit 2>/dev/null || rm -f /opt/domain-panel/commit
+install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/niqob/
+git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD > /opt/niqob/commit 2>/dev/null || rm -f /opt/niqob/commit
 
 cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak
 MAIL="$(awk '$1=="email"{print $2; exit}' /etc/caddy/Caddyfile)"
@@ -60,7 +61,7 @@ if ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; then
   cp /etc/caddy/Caddyfile.bak /etc/caddy/Caddyfile; rm /etc/caddy/panel/00-admin.caddy
   echo "Caddy rejected the config, nothing was published"; exit 1
 fi
-systemctl restart caddy domain-panel
+systemctl restart caddy niqob
 if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
   echo "Firewall is on: allow the panel with 'ufw allow 8443/tcp'"
 fi

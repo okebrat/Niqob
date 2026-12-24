@@ -21,7 +21,7 @@ systemctl is-active anubis@panel && echo "Anubis is running"
 
 # allow search/PageSpeed/AI-search bots; IP lists refresh weekly
 HERE="$(cd "$(dirname "$0")" && pwd)"
-install -m 755 "$HERE/update-bots.py" /usr/local/sbin/domain-panel-bots
-printf '#!/bin/sh\n/usr/local/sbin/domain-panel-bots\n' > /etc/cron.weekly/domain-panel-bots
-chmod 755 /etc/cron.weekly/domain-panel-bots
-/usr/local/sbin/domain-panel-bots
+install -m 755 "$HERE/update-bots.py" /usr/local/sbin/niqob-bots
+printf '#!/bin/sh\n/usr/local/sbin/niqob-bots\n' > /etc/cron.weekly/niqob-bots
+chmod 755 /etc/cron.weekly/niqob-bots
+/usr/local/sbin/niqob-bots

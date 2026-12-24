@@ -6,8 +6,8 @@ set -e
 umask 077
 [ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
 R="${NIQOB_ROOT:-}"                 # only for testing
-OPT="$R/opt/domain-panel"
-ENVF="$R/etc/domain-panel.env"
+OPT="$R/opt/niqob"
+ENVF="$R/etc/niqob.env"
 CERTS="$R/etc/caddy/panel-certs"
 
 case "$1" in
@@ -15,8 +15,8 @@ export)
   OUT="${2:-niqob-backup.tar.gz}"
   [ -f "$OPT/domains.json" ] || { echo "No domains found: nothing to export"; exit 1; }
   LIST=()
-  for f in etc/domain-panel.env etc/caddy/panel-certs opt/domain-panel/domains.json \
-           opt/domain-panel/telegram.json opt/domain-panel/lang.txt; do
+  for f in etc/niqob.env etc/caddy/panel-certs opt/niqob/domains.json \
+           opt/niqob/telegram.json opt/niqob/lang.txt; do
     [ -e "$R/$f" ] && LIST+=("$f")
   done
   tar czf "$OUT" -C "${R:-/}" "${LIST[@]}"
@@ -32,21 +32,23 @@ import)
   fi
   TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
   tar xzf "$2" -C "$TMP" --no-same-owner
-  SRC="$TMP/opt/domain-panel"
+  # backups made before the rename use the old paths
+  SRC="$TMP/opt/niqob"; OLDENV="$TMP/etc/niqob.env"
+  [ -d "$SRC" ] || { SRC="$TMP/opt/domain-panel"; OLDENV="$TMP/etc/domain-panel.env"; }
   [ -f "$SRC/domains.json" ] || { echo "Not a Niqob backup"; exit 1; }
   if grep -q '"waf": true' "$SRC/domains.json" && ! systemctl is-active --quiet anubis@panel; then
     echo "Some domains use WAF, but Anubis is not running here. Install it first (see README, Anubis)."; exit 1
   fi
-  systemctl stop domain-panel
+  systemctl stop niqob
   for f in domains.json telegram.json lang.txt; do
     [ -f "$SRC/$f" ] && install -m 600 "$SRC/$f" "$OPT/$f"
   done
   # settings of the old server, except its IP address
-  [ -f "$TMP/etc/domain-panel.env" ] && { sed '/^SERVER_IP=/d' "$TMP/etc/domain-panel.env" > "$ENVF"; }
+  [ -f "$OLDENV" ] && { sed '/^SERVER_IP=/d' "$OLDENV" > "$ENVF"; }
   if [ -d "$TMP/etc/caddy/panel-certs" ]; then
     mkdir -p "$CERTS"; cp -r "$TMP/etc/caddy/panel-certs/." "$CERTS/"
   fi
-  systemctl start domain-panel      # writes the Caddy config of every domain
+  systemctl start niqob      # writes the Caddy config of every domain
   echo "Imported. The panel password is now the one from the old server."
   echo "Next: 1) open the panel and check the domains"
   echo "      2) point the DNS A records to this server"
