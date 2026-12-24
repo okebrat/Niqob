@@ -29,6 +29,13 @@ BY_NAME = [
 # AI training crawlers: blocked (AI search bots are not affected)
 AI_TRAINING = r"GPTBot|ClaudeBot|anthropic-ai|CCBot|Bytespider|Amazonbot|meta-externalagent|Meta-ExternalAgent"
 
+# CSS, JS, images and fonts are not challenged: without the Anubis cookie they would load
+# as the challenge page and the site would show unstyled. Folders with a dot are not
+# matched, so /index.php/x.css cannot be used to reach a script without the check.
+STATIC = r"(?i)^(/[^/.]+)*/[^/]+\.(css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|eot)$"
+# DataLife Engine serves its JS through this script
+DLE_MIN = r"^/engine/classes/min/index\.php$"
+
 def ranges(url):
     req = urllib.request.Request(url, headers={"User-Agent": "niqob/1.0"})
     with urllib.request.urlopen(req, timeout=20) as r:
@@ -41,6 +48,8 @@ def ranges(url):
 def build(fetch=ranges):
     bots, failed = [{"import": "(data)/common/keep-internet-working.yaml"}], []
     bots.append({"name": "deny-ai-training", "user_agent_regex": AI_TRAINING, "action": "DENY"})
+    bots.append({"name": "allow-static", "path_regex": STATIC, "action": "ALLOW"})
+    bots.append({"name": "allow-dle-min", "path_regex": DLE_MIN, "action": "ALLOW"})
     for name, ua, url in VERIFIED:
         try:
             bots.append({"name": f"allow-{name}", "user_agent_regex": ua, "action": "ALLOW", "remote_addresses": fetch(url)})
