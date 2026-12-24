@@ -30,10 +30,12 @@ Interface: English (default), Uzbek, Russian.
 | CPU | 1 vCPU |
 | RAM | 512 MB (1 GB with Anubis) |
 | Disk | 5 GB |
-| Network | public IPv4, ports 80, 443 and 8443 open (8443 is the panel) |
+| Network | public IPv4, ports 80, 443 and 8443 open (8443 is the panel); 443/UDP too for HTTP/3 |
 | Access | root |
 
 CPU, RAM and disk figures are estimates, not measured. All traffic passes through this server, so size bandwidth and monthly traffic for your sites.
+
+**HTTP/3** uses UDP port 443. Without it sites still work over HTTP/2 and HTTP/1.1. If the firewall is on: `ufw allow 443/udp`. Check a domain from outside at https://http3check.net.
 
 ## Install (clean Ubuntu/Debian VPS, ports 80, 443 and 8443 open)
 1. As root, run:
