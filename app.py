@@ -19,18 +19,18 @@ DOMAIN_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a
 
 ANUBIS_PORT = 8923      # Caddy -> Anubis
 BACKEND_PORT = 8924     # Anubis -> Caddy (ichki) -> origin
-PANEL_LANG = os.getenv("PANEL_LANG", "en")   # Telegram xabarlari tili: uz, en, ru
+PANEL_LANG = os.getenv("PANEL_LANG", "en")   # Telegram xabarlari tili: uz, en, ru, kk, uk
 
-def L(uz, en, ru):
+def L(uz, en, ru, kk, uk):
     """Panelda oxirgi tanlangan til; tanlanmagan bo'lsa PANEL_LANG."""
     try:
         lang = LANG_FILE.read_text().strip()
     except OSError:
         lang = PANEL_LANG
-    return {"uz": uz, "ru": ru}.get(lang, en)
+    return {"uz": uz, "ru": ru, "kk": kk, "uk": uk}.get(lang, en)
 
 def set_lang(lang):
-    if lang in ("uz", "en", "ru"):
+    if lang in ("uz", "en", "ru", "kk", "uk"):
         LANG_FILE.write_text(lang)
 lock = threading.Lock()
 anubis_lock = threading.Lock()
@@ -128,7 +128,7 @@ def tg_save(body):
     if not re.fullmatch(r"-?\d{1,20}|@[A-Za-z0-9_]{4,32}", chat):
         raise ValueError("Chat ID noto'g'ri")
     cfg = {"token": token, "chat": chat}
-    if not notify(L("Niqob: Proxy panel — test xabari", "Niqob: Proxy panel — test message", "Niqob: Proxy panel — тестовое сообщение"), cfg):
+    if not notify(L("Niqob: Proxy panel — test xabari", "Niqob: Proxy panel — test message", "Niqob: Proxy panel — тестовое сообщение", "Niqob: Proxy panel — сынақ хабарламасы", "Niqob: Proxy panel — тестове повідомлення"), cfg):
         raise ValueError("Xabar yuborilmadi. Token va chat ID ni tekshiring")
     tg_write(cfg)
 
@@ -136,12 +136,12 @@ def track(name, online):
     s = alerts.setdefault(name, {"fails": 0, "down": False})
     if online:
         s["fails"] = 0
-        if s["down"] and notify(L(f"✅ Niqob: {name} yana ishlayapti", f"✅ Niqob: {name} is back online", f"✅ Niqob: {name} снова работает")):
+        if s["down"] and notify(L(f"✅ Niqob: {name} yana ishlayapti", f"✅ Niqob: {name} is back online", f"✅ Niqob: {name} снова работает", f"✅ Niqob: {name} қайта жұмыс істеп тұр", f"✅ Niqob: {name} знову працює")):
             s["down"] = False
     else:
         s["fails"] += 1
         if s["fails"] >= 2 and not s["down"]:       # bitta tasodifiy xato uchun xabar yo'q
-            s["down"] = notify(L(f"🔴 Niqob: {name} javob bermayapti", f"🔴 Niqob: {name} is not responding", f"🔴 Niqob: {name} не отвечает"))
+            s["down"] = notify(L(f"🔴 Niqob: {name} javob bermayapti", f"🔴 Niqob: {name} is not responding", f"🔴 Niqob: {name} не отвечает", f"🔴 Niqob: {name} жауап бермей тұр", f"🔴 Niqob: {name} не відповідає"))
 
 def server_ip():
     if os.getenv("SERVER_IP"):
@@ -196,7 +196,7 @@ def expiry_loop():
                 if d["ssl"] and path.exists() and "will not expire" not in openssl("-in", str(path), "-checkend", str(14 * 86400)):
                     notify(L(f"⚠️ Niqob: {name}: SSL muddati 14 kundan kam qoldi yoki tugagan",
                              f"⚠️ Niqob: {name}: SSL expires within 14 days or has expired",
-                             f"⚠️ Niqob: {name}: SSL истекает менее чем через 14 дней или уже истёк"))
+                             f"⚠️ Niqob: {name}: SSL истекает менее чем через 14 дней или уже истёк", f"⚠️ Niqob: {name}: SSL мерзімі 14 күннен аз уақытта бітеді немесе өтіп кеткен", f"⚠️ Niqob: {name}: SSL спливає менш ніж за 14 днів або вже сплив"))
             except Exception as e:
                 print("SSL tekshiruvi xatosi:", e, file=sys.stderr)
         time.sleep(86400)
@@ -643,7 +643,7 @@ class Handler(BaseHTTPRequestHandler):
             if count >= 5:
                 threading.Thread(target=notify, args=(L(f"Niqob: {ip} dan 5 marta xato kirish, 15 daqiqaga bloklandi",
                                                   f"Niqob: 5 failed logins from {ip}, blocked for 15 minutes",
-                                                  f"Niqob: 5 неудачных входов с {ip}, блокировка на 15 минут"),), daemon=True).start()
+                                                  f"Niqob: 5 неудачных входов с {ip}, блокировка на 15 минут", f"Niqob: {ip} мекенжайынан 5 сәтсіз кіру, 15 минутқа бұғатталды", f"Niqob: 5 невдалих входів з {ip}, блокування на 15 хвилин"),), daemon=True).start()
             time.sleep(1)
             return self.send(401, {"error": "Wrong login or password"})
         fails.pop(ip, None)

@@ -26,14 +26,16 @@ h1 .logo{width:1.4em;height:1.4em;vertical-align:-.4em;margin-right:8px}
  <label class="remember"><input type="checkbox" id="remember" checked> <span data-t="remember">Remember me for 30 days</span></label>
  <button id="go" data-t="go">Sign in</button>
  <div id="err" role="alert"></div>
- <select id="lang" aria-label="Language"><option value="en">English</option><option value="uz">O'zbek</option><option value="ru">Русский</option></select>
+ <select id="lang" aria-label="Language"><option value="en">English</option><option value="uz">O'zbek</option><option value="ru">Русский</option><option value="kk">Қазақша</option><option value="uk">Українська</option></select>
 </form>
 <script>
 const $=id=>document.getElementById(id);
 const T={
  en:{user:'Login',password:'Password',remember:'Remember me for 30 days',go:'Sign in',401:'Wrong login or password',429:'Too many attempts. Try again in 15 minutes.',net:'No connection to the panel'},
  uz:{user:'Login',password:'Parol',remember:'30 kun eslab qolinsin',go:'Kirish',401:"Login yoki parol noto'g'ri",429:"Urinishlar ko'payib ketdi. 15 daqiqadan keyin urinib ko'ring.",net:"Panel bilan aloqa yo'q"},
- ru:{user:'Логин',password:'Пароль',remember:'Запомнить на 30 дней',go:'Войти',401:'Неверный логин или пароль',429:'Слишком много попыток. Повторите через 15 минут.',net:'Нет связи с панелью'}};
+ ru:{user:'Логин',password:'Пароль',remember:'Запомнить на 30 дней',go:'Войти',401:'Неверный логин или пароль',429:'Слишком много попыток. Повторите через 15 минут.',net:'Нет связи с панелью'},
+ kk:{user:'Логин',password:'Құпиясөз',remember:'30 күнге есте сақтау',go:'Кіру',401:'Логин немесе құпиясөз қате',429:'Әрекет тым көп. 15 минуттан кейін қайталаңыз.',net:'Панельмен байланыс жоқ'},
+ uk:{user:'Логін',password:'Пароль',remember:'Запам’ятати на 30 днів',go:'Увійти',401:'Неправильний логін або пароль',429:'Забагато спроб. Повторіть через 15 хвилин.',net:'Немає зв’язку з панеллю'}};
 let lang;try{lang=localStorage.getItem('lang')}catch(e){}
 if(!T[lang])lang='en';
 function setLang(v){lang=v;try{localStorage.setItem('lang',v)}catch(e){}document.documentElement.lang=$('lang').value=v;
