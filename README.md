@@ -99,7 +99,7 @@ Edit `PANEL_PASSWORD` in `/etc/domain-panel.env`, then `sudo systemctl restart d
 ## SSL
 The domain list shows how many days the certificate has left (yellow under 14 days), or that there is no valid certificate yet. It is read from the certificate the panel server is serving, checked hourly.
 
-Caddy obtains and renews certificates itself. If one is not issued, the panel shows no error: check `journalctl -u caddy`.
+Caddy obtains and renews certificates itself. If one is not issued, the list only says there is no certificate yet; the reason is in `journalctl -u caddy`.
 
 If the DNS is pointed late, Caddy keeps retrying for up to 30 days with growing pauses. To get the certificate at once (or after 30 days), run `sudo systemctl restart caddy`.
 
