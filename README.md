@@ -64,7 +64,7 @@ The **Guide** button in the panel shows these steps with ready-to-copy real visi
 
 Pick **HTTP · 80** or **HTTPS · 443**; choose **Other** to type a different port. Ports 443/8443 connect to the origin over HTTPS (its certificate is not verified), all others over HTTP. Uploads are limited to 100 MB per request.
 
-While you type the domain, the panel shows whether its DNS points to this server or to Cloudflare. Tick the `www` box to redirect `www.domain` to the domain (it needs its own DNS record; also available later on the domain row).
+While you type the domain, the panel shows whether its DNS points to this server or to Cloudflare. Under `www redirect` choose the main address: **www → domain** or **domain → www** (use the second if your site lives on www). Add the domain without `www`; both names need a DNS record. It can be changed later on the domain row.
 
 ## Manage a domain
 - **Pause / Resume:** visitors get error 503 while paused. Nothing is deleted.

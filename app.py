@@ -269,7 +269,7 @@ def cert_loop():
                 continue
             at, until = certs.get(name, (float("-inf"), None))
             if time.monotonic() - at >= (3600 if until else 30):     # yangi domenda tez-tez, keyin soatda bir
-                certs[name] = (time.monotonic(), None if DRY else live_expiry(name))
+                certs[name] = (time.monotonic(), None if DRY else live_expiry(main_host(name, d)))
         time.sleep(5)
 
 def anubis_up():
@@ -337,6 +337,14 @@ def is_own_ip(ip):
     except OSError:
         return False
 
+def main_host(name, d):
+    """Sayt xizmat qiladigan asosiy nom: "domen -> www" rejimida www.domen."""
+    return f"www.{name}" if d.get("www") and d.get("www_main") else name
+
+def www_mode(value):
+    """'' o'chiq, 'from' www->domen, 'to' domen->www."""
+    return "from" if value is True else value if value in ("from", "to") else ""
+
 def proxy(name, d, headers, matcher=""):
     ip = f"[{d['ip']}]" if ":" in d["ip"] else d["ip"]
     https = d["port"] in (443, 8443)
@@ -350,7 +358,8 @@ def render(name, d):
     logged = d.get("stats", True)
     if logged:
         stats.prepare(name)
-    address = name if d["ssl"] else f"http://{name}"
+    host = main_host(name, d)                    # log va sertifikat fayllari name bo'yicha qoladi
+    address = host if d["ssl"] else f"http://{host}"
     tls = f"\ttls {CERTS/name}/fullchain.pem {CERTS/name}/privkey.pem\n" if d["ssl"] and custom(name) else ""
     waf = d.get("waf") and d["ssl"] and not d["paused"]
     internal = ""
@@ -367,18 +376,19 @@ def render(name, d):
                        ("", ["X-Real-IP {remote_host}", "-CF-Connecting-IP"])]
         for matcher, headers in visitor:
             if waf:
-                lines = "".join(f"\t\theader_up {h}\n" for h in [f"Host {name}", *headers])
+                lines = "".join(f"\t\theader_up {h}\n" for h in [f"Host {host}", *headers])
                 body += f"\treverse_proxy {matcher}127.0.0.1:{ANUBIS_PORT} {{\n{lines}\t}}\n"
             else:
-                body += proxy(name, d, headers, matcher)
+                body += proxy(host, d, headers, matcher)
         if waf:
             inner = ["X-Real-IP {header.X-Real-IP}", "X-Forwarded-For {header.X-Real-IP}", "X-Forwarded-Proto https"]
-            internal = f"http://{name}:{BACKEND_PORT} {{\n\tbind 127.0.0.1\n{proxy(name, d, inner)}}}\n"
+            internal = f"http://{host}:{BACKEND_PORT} {{\n\tbind 127.0.0.1\n{proxy(host, d, inner)}}}\n"
     out = f"{address} {{\n{tls}{stats.log_block(name) if logged else ''}{body}}}\n"
     if d.get("www"):
         scheme = "https" if d["ssl"] else "http"
-        www = f"www.{name}" if d["ssl"] else f"http://www.{name}"
-        out += f"{www} {{\n{tls}\tredir {scheme}://{name}{{uri}} permanent\n}}\n"
+        other = name if host != name else f"www.{name}"
+        source = other if d["ssl"] else f"http://{other}"
+        out += f"{source} {{\n{tls}\tredir {scheme}://{host}{{uri}} permanent\n}}\n"
     return out + internal
 
 def reload_caddy():
@@ -420,7 +430,7 @@ def check(name, d):
             c = http.client.HTTPSConnection(d["ip"], d["port"], timeout=8, context=ctx)
         else:
             c = http.client.HTTPConnection(d["ip"], d["port"], timeout=8)
-        c.request("HEAD", "/", headers={"Host": name})
+        c.request("HEAD", "/", headers={"Host": main_host(name, d)})
         code = c.getresponse().status
         c.close()
         monitor[name] = {"online": code < 500, "ms": int((time.time() - start) * 1000)}
@@ -482,11 +492,12 @@ def add(body):
     if not DOMAIN_RE.match(name):
         raise ValueError("Domen noto'g'ri (masalan: example.com)")
     ip, port = origin(body)
-    www = bool(body.get("www")) and not name.startswith("www.")
+    mode = "" if name.startswith("www.") else www_mode(body.get("www"))
+    www = bool(mode)
     taken = set(domains) | {f"www.{n}" for n, x in domains.items() if x.get("www")}
     if name in taken or (www and f"www.{name}" in taken):
         raise ValueError("Bu domen allaqachon qo'shilgan")
-    d = {"ip": ip, "port": port, "ssl": bool(body.get("ssl")), "paused": False, "www": www, "waf": False, "cf": bool(body.get("cf")),
+    d = {"ip": ip, "port": port, "ssl": bool(body.get("ssl")), "paused": False, "www": www, "www_main": mode == "to", "waf": False, "cf": bool(body.get("cf")),
          "added": datetime.now().strftime("%d.%m.%Y, %H:%M")}
     shutil.rmtree(CERTS / name, ignore_errors=True)
     try:
@@ -565,9 +576,13 @@ def action(body):
                     raise ValueError("Anubis ishlamayapti. README dagi o'rnatish bo'limiga qarang")
             d["waf"] = not d.get("waf")
         if act == "www":
-            if name.startswith("www.") or (not d.get("www") and f"www.{name}" in domains):
+            mode = www_mode(body.get("mode"))
+            if mode and name.startswith("www."):
                 raise ValueError("Bu domen uchun www yo'naltirish mumkin emas")
-            d["www"] = not d.get("www")
+            if mode and f"www.{name}" in domains:
+                raise ValueError(f"Avval alohida qo'shilgan www.{name} qatorini o'chiring")
+            d["www"], d["www_main"] = bool(mode), mode == "to"
+            monitor.pop(name, None)
         if act == "cf":
             if not d.get("cf"):
                 cf_ranges(refresh=True)
