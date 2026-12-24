@@ -22,8 +22,8 @@ git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD > /opt/niqob/commit 2>/dev
 read -rsp "Panel password (at least 12 characters, letters and digits only): " PW; echo
 [[ "$PW" =~ ^[A-Za-z0-9]{12,}$ ]] || { echo "Password does not meet the rules"; exit 1; }
 read -rp "Email for SSL account (optional, press Enter to skip): " MAIL
-read -rp "Telegram message language (en, uz, ru, kk, uk) [en]: " LANGX
-[[ "$LANGX" =~ ^(uz|ru|kk|uk)$ ]] || LANGX=en
+read -rp "Telegram message language (en, uz, ru, kk, uk, be) [en]: " LANGX
+[[ "$LANGX" =~ ^(uz|ru|kk|uk|be)$ ]] || LANGX=en
 read -rp "Install Anubis bot protection (WAF)? (y/n) [n]: " WANT_ANUBIS
 echo "Panel access:  y = https://SERVER_IP:8443 (opens in any browser)"
 echo "               n = private: http://localhost:8088 on the server itself or through an SSH tunnel"

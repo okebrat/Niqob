@@ -7,7 +7,7 @@
 > On the same server the origin IP is not hidden either.
 
 A small reverse proxy panel: add domains, automatic SSL, monitoring, Telegram alerts, optional Anubis bot protection.
-Interface: English (default), Uzbek, Russian, Kazakh, Ukrainian.
+Interface: English (default), Uzbek, Russian, Kazakh, Ukrainian, Belarusian.
 
 > **Status: early version.** Used on one live site so far. Try it on a test domain first.
 
@@ -97,7 +97,7 @@ Turn **SSL on** for the domain in the panel (or upload your own certificate, e.g
 This is not DDoS protection or a CDN cache.
 
 ## Language
-Choose it in the panel; the browser remembers it. Telegram messages use the language last chosen in the panel (before that, `PANEL_LANG=en|uz|ru|kk|uk` from `/etc/niqob.env`).
+Choose it in the panel; the browser remembers it. Telegram messages use the language last chosen in the panel (before that, `PANEL_LANG=en|uz|ru|kk|uk|be` from `/etc/niqob.env`).
 
 ## Change the password
 Edit `PANEL_PASSWORD` in `/etc/niqob.env`, then `sudo systemctl restart niqob`.
