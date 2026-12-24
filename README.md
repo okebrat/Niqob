@@ -131,6 +131,7 @@ Then turn on WAF for a domain (SSL must be on). If Anubis is missing, the panel 
 This is **not** a full WAF: it does not stop SQL injection or XSS. After enabling it, check APIs, webhooks and mobile apps.
 
 The installer adds rules (refresh: `sudo niqob-bots`):
+- check-host.net gets the Anubis page, not the site (it may still show `200`). Remove the `check-host` rule in `update-bots.py` to let it through.
 - Not checked: CSS, JS, images, fonts (and the DataLife Engine script `/engine/classes/min/index.php`), so pages never load unstyled.
 - Blocked: AI training crawlers (GPTBot, ClaudeBot, CCBot, Bytespider and others).
 - Allowed after an IP check: Google, PageSpeed, Bing, OpenAI search.

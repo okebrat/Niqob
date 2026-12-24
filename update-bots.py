@@ -57,6 +57,7 @@ def build(fetch=ranges):
             failed.append(f"{name} ({url}): {e}")
     bots += [{"name": f"allow-{n}", "user_agent_regex": ua, "action": "ALLOW"} for n, ua in BY_NAME]
     bots += [{"import": "(data)/bots/_deny-pathological.yaml"},
+             {"name": "check-host", "user_agent_regex": "CheckHost", "action": "CHALLENGE"},
              {"name": "browsers", "user_agent_regex": "Mozilla|Opera", "action": "CHALLENGE"}]
     return {"bots": bots}, failed
 
