@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Niqob: Proxy panel</title>
+<title>Niqob: Proxy panel</title><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20512%20512%22%3E%3Crect%20width%3D%22512%22%20height%3D%22512%22%20rx%3D%22112%22%20fill%3D%22%230f172a%22/%3E%3Cpath%20fill%3D%22%2310b981%22%20d%3D%22M64%20196c0-22%2016-36%2040-38%2056-5%20104%208%20152%2034%2048-26%2096-39%20152-34%2024%202%2040%2016%2040%2038%200%2092-48%20166-118%20166-35%200-52-18-74-44-22%2026-39%2044-74%2044-70%200-118-74-118-166z%22/%3E%3Cpath%20fill%3D%22%230f172a%22%20d%3D%22M118%20238c24-30%2074-30%20102%208-26%2030-78%2030-102-8zM394%20238c-24-30-74-30-102%208%2026%2030%2078%2030%20102-8z%22/%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0f172a;color:#f1f5f9;font:16px system-ui,sans-serif;padding:24px}
@@ -74,8 +74,9 @@ html:has(dialog[open]){overflow:hidden}dialog{overscroll-behavior:contain;-webki
  td:before{content:attr(data-label);color:#94a3b8;font-size:13px;text-transform:uppercase;margin-right:auto}
  td:last-child{border-bottom:0}.mon{margin:0}
  .actions>div{grid-template-columns:1fr 1fr;width:100%}.actions button{justify-content:center;padding:12px 8px}}
+h1 .logo{width:1.4em;height:1.4em;vertical-align:-.4em;margin-right:8px}
 </style></head><body><main>
-<header><h1>Niqob</h1><div><button type="button" class="guide" id="guide" data-icon="book">Qo'llanma</button> <select id="lang" aria-label="Language"><option value="en">English</option><option value="uz">O'zbek</option><option value="ru">Русский</option></select> <button id="logout" data-icon="logout">Chiqish</button></div></header>
+<header><h1><svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#0f172a"/><path fill="#10b981" d="M64 196c0-22 16-36 40-38 56-5 104 8 152 34 48-26 96-39 152-34 24 2 40 16 40 38 0 92-48 166-118 166-35 0-52-18-74-44-22 26-39 44-74 44-70 0-118-74-118-166z"/><path fill="#0f172a" d="M118 238c24-30 74-30 102 8-26 30-78 30-102-8zM394 238c-24-30-74-30-102 8 26 30 78 30 102-8z"/></svg>Niqob</h1><div><button type="button" class="guide" id="guide" data-icon="book">Qo'llanma</button> <select id="lang" aria-label="Language"><option value="en">English</option><option value="uz">O'zbek</option><option value="ru">Русский</option></select> <button id="logout" data-icon="logout">Chiqish</button></div></header>
 <form class="card grid" id="form">
  <div><label for="domain" data-icon="globe">Domen nomi</label><input type="text" id="domain" placeholder="example.com" required><small id="dns">Proksilanadigan domen (haqiqiy IP yashiriladi)</small><small><input type="checkbox" id="www"> www.domen → domenga yo'naltirish</small><small><input type="checkbox" id="cf"> <span>Cloudflare orqasida (haqiqiy mehmon IP)</span></small></div>
  <div><label for="ip" data-icon="server">Server IP (Origin)</label><input type="text" id="ip" placeholder="203.0.113.10" required><small>Sayt joylashgan haqiqiy server IP</small></div>
