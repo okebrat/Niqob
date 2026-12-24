@@ -153,6 +153,33 @@ def server_ip():
     except OSError:
         return ""
 
+PROC = Path("/proc")
+_load = {}                                     # oldingi o'lchov: tezlik va CPU farqdan hisoblanadi
+
+def sysinfo():
+    """Panel serverining holati /proc dan; faqat panel so'raganda o'qiladi."""
+    cpu = [int(x) for x in (PROC / "stat").read_text().split("\n", 1)[0].split()[1:9]]
+    mem = dict(l.split(":", 1) for l in (PROC / "meminfo").read_text().splitlines())
+    ram_total, ram_free = (int(mem[k].split()[0]) * 1024 for k in ("MemTotal", "MemAvailable"))
+    rx = tx = 0
+    for line in (PROC / "net/dev").read_text().splitlines()[2:]:
+        name, data = line.split(":", 1)
+        if name.strip() != "lo":
+            f = data.split()
+            rx, tx = rx + int(f[0]), tx + int(f[8])
+    disk = shutil.disk_usage("/")
+    now, total, idle = time.monotonic(), sum(cpu), cpu[3] + cpu[4]
+    old = _load.get("sample")
+    if not old or now - old[0] >= 2:            # ikki oyna ochiq bo'lsa ham oraliq juda qisqarmasin
+        rates = None
+        if old and now - old[0] < 60 and total > old[1]:
+            dt = now - old[0]
+            rates = {"cpu": round(100 * (1 - (idle - old[2]) / (total - old[1]))),
+                     "rx": max(0, rx - old[3]) / dt, "tx": max(0, tx - old[4]) / dt}
+        _load.update(sample=(now, total, idle, rx, tx), rates=rates)
+    return {**(_load["rates"] or {"cpu": None, "rx": None, "tx": None}),
+            "ram": [ram_total - ram_free, ram_total], "disk": [disk.used, disk.total]}
+
 def dns_check(name):
     if not DOMAIN_RE.match(name):
         raise ValueError("Domen noto'g'ri")
@@ -673,6 +700,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, stats.detail(name))
         elif self.path == "/api/server":
             self.send(200, {"ip": server_ip()})
+        elif self.path == "/api/load":
+            self.send(200, sysinfo())
         elif self.path == "/api/version":
             self.send(200, {"current": version()[:7]})
         elif self.path == "/api/update-check":

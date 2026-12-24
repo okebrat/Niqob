@@ -76,6 +76,9 @@ While you type the domain, the panel shows whether its DNS points to this server
 - **www redirect:** off, www → domain or domain → www.
 - **Delete:** removes the config, statistics, logs and uploaded certificate. **First point the DNS A record back to the site server**, otherwise the site stops opening.
 
+## Server load
+A row at the top of the panel shows the panel server's CPU, RAM, disk and network speed (red from 90%). It is read from `/proc` only while the panel is open; no history is kept and nothing extra is installed.
+
 ## Statistics
 Each domain shows today's requests, and `Statistics` gives the last 7 days: requests, traffic sent, unique IPs, 4xx/5xx errors (in the server's time zone).
 Statistics can be switched off per domain (the switch next to today's requests): nothing is counted or logged, and the collected data of that domain is deleted.
