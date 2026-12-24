@@ -141,8 +141,6 @@ Behind Cloudflare, enable Cloudflare mode, otherwise the bot IP checks see Cloud
 ## Update
 `cd ~/Niqob && git pull && bash update.sh`
 
-Installed when the service was still called `domain-panel`? The same command renames it to `niqob` (`/opt/niqob`, `/etc/niqob.env`); domains, settings and password are kept, sites stay up. Back up first: `bash migrate.sh export /root/niqob-backup.tar.gz`, run **before** `git pull`.
-
 At the bottom of the panel, `Check for updates` compares the installed version with GitHub and shows this command if there is a newer one. The panel never updates itself. A documentation-only change also counts as newer.
 
 There is no automatic migration from the earlier Nginx version: install on a clean server and add the domains again.
