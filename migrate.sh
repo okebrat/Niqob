@@ -13,10 +13,13 @@ CERTS="$R/etc/caddy/panel-certs"
 case "$1" in
 export)
   OUT="${2:-niqob-backup.tar.gz}"
-  [ -f "$OPT/domains.json" ] || { echo "No domains found: nothing to export"; exit 1; }
+  # also works before an old "domain-panel" install has been updated
+  N=niqob
+  [ -f "$OPT/domains.json" ] || { [ -f "$R/opt/domain-panel/domains.json" ] && N=domain-panel; }
+  [ -f "$R/opt/$N/domains.json" ] || { echo "No domains found: nothing to export"; exit 1; }
   LIST=()
-  for f in etc/niqob.env etc/caddy/panel-certs opt/niqob/domains.json \
-           opt/niqob/telegram.json opt/niqob/lang.txt; do
+  for f in etc/$N.env etc/caddy/panel-certs opt/$N/domains.json \
+           opt/$N/telegram.json opt/$N/lang.txt; do
     [ -e "$R/$f" ] && LIST+=("$f")
   done
   tar czf "$OUT" -C "${R:-/}" "${LIST[@]}"
