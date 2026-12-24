@@ -9,8 +9,6 @@
 A small reverse proxy panel: add domains, automatic SSL, monitoring, Telegram alerts, optional Anubis bot protection.
 Interface: English (default), Uzbek, Russian, Kazakh, Ukrainian, Belarusian.
 
-> **Status: early version.** Used on one live site so far. Try it on a test domain first.
-
 ![Niqob on a laptop, tablet and phone](docs/devices.jpg)
 
 *Sample data.*
