@@ -60,7 +60,13 @@ apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.g
 
 Only these two steps are required (plus deleting an AAAA record, if the domain has one). Real visitor IP settings on the origin are recommended; UFW and your own certificate are optional.
 
-The **Guide** button in the panel shows these steps with ready-to-copy real visitor IP settings for Nginx (one file for all sites, with its place on ISPmanager and aaPanel), Apache and Caddy, and UFW rules that close the origin to everyone but the panel.
+The **Guide** button in the panel shows these steps with ready-to-copy real visitor IP settings for Nginx, Apache and Caddy, and UFW rules that close the origin to everyone but the panel.
+
+For Nginx (also with Apache behind it) it is one command, run as root on the server where the sites are:
+```bash
+curl -fsSL https://raw.githubusercontent.com/okebrat/Niqob/main/real-ip.sh | bash -s PANEL_IP
+```
+[real-ip.sh](real-ip.sh) finds the right folder itself (plain Nginx, ISPmanager, aaPanel) and adds one file for all sites; sites that do not go through the panel are not affected. If the config already has an error or real IP is already set up (for example, for Cloudflare), it stops and says what to do. If Nginx does not accept the file, it is taken back.
 
 Pick **HTTP · 80** or **HTTPS · 443**; choose **Other** to type a different port. Ports 443/8443 connect to the origin over HTTPS (its certificate is not verified), all others over HTTP. Uploads are limited to 100 MB per request.
 
