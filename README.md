@@ -66,7 +66,7 @@ For Nginx (also with Apache behind it) it is one command, run as root on the ser
 ```bash
 curl -fsSL https://raw.githubusercontent.com/okebrat/Niqob/main/real-ip.sh | bash -s PANEL_IP
 ```
-[real-ip.sh](real-ip.sh) finds the right folder itself (plain Nginx, ISPmanager, aaPanel) and adds one file for all sites; sites that do not go through the panel are not affected. If the config already has an error or real IP is already set up (for example, for Cloudflare), it stops and says what to do. If Nginx does not accept the file, it is taken back.
+[real-ip.sh](real-ip.sh) finds the right folder itself (plain Nginx, FASTPANEL, ISPmanager, aaPanel) and adds one file with one line for all sites; sites that do not go through the panel are not affected. It works next to existing real IP settings (FASTPANEL has its own for Cloudflare) and never edits them. If the config already has an error, or real IP is set up in a way that does not fit, it stops and says what to do. If Nginx does not accept the file, it is taken back.
 
 Pick **HTTP · 80** or **HTTPS · 443**; choose **Other** to type a different port. Ports 443/8443 connect to the origin over HTTPS (its certificate is not verified), all others over HTTP. Uploads are limited to 100 MB per request.
 
@@ -83,7 +83,7 @@ While you type the domain, the panel shows whether its DNS points to this server
 - **Delete:** removes the config, statistics, logs and uploaded certificate. **First point the DNS A record back to the site server**, otherwise the site stops opening.
 
 ## Move a site to a new domain
-1. Add the new domain with the same origin IP and point its DNS A record to the panel.
+1. Add the new domain to the site on its server (as an alias or a second name), then to the panel with the same origin IP, and point its DNS A record to the panel.
 2. Change the main address to the new domain in the site's own settings (CMS). Otherwise the site sends visitors back to the old domain.
 3. When the new domain opens, press `Domain redirect` on the old domain's row and enter the new one. Keep the old domain and its DNS record.
 
@@ -182,7 +182,8 @@ There is no automatic migration from the earlier Nginx version: install on a cle
 1. In the old panel press `Download`. The file holds the domains with their settings, your own certificates with private keys, the Telegram settings and your WAF rules. It is encrypted (AES-256) with the panel password. Statistics and the password itself are not included.
 2. On the new, clean server install the panel with any password (see Install; answer `y` to Anubis if you used WAF).
 3. In the new panel open `Backup`, choose the file, type the password of the **old** panel and press `Restore`. In the same panel where the file was made, leave the password empty.
-4. Point the DNS A records to the new server. After restoring, the panel lists the names whose DNS does not point to it yet. Keep the old server running until the sites open through the new one.
+4. On every site server run the real IP command from the **Guide** of the new panel, and the UFW commands if you closed the server to everyone but the panel: otherwise the sites do not open.
+5. Point the DNS A records to the new server. After restoring, the panel lists the names whose DNS does not point to it yet. Keep the old server running until the sites open through the new one.
 
 Domains that are already in the panel are not touched, so the same file also brings back a domain deleted by mistake. If Anubis is not installed, domains are added with WAF off. Automatic certificates are issued again after the DNS switch, usually within minutes; until then HTTPS on the new server fails.
 
@@ -201,7 +202,7 @@ On the **new**, clean server install the panel (see Install; answer `y` to Anubi
 cd ~/Niqob && sudo bash migrate.sh import ~/niqob-backup.tar.gz
 ```
 
-Then point the DNS A records to the new server. Keep the old server running until the sites open through the new one.
+On every site server run the real IP command from the **Guide** of the new panel (and the UFW commands, if you used them). Then point the DNS A records to the new server. Keep the old server running until the sites open through the new one.
 
 Moved: domains and their settings, own certificates, panel password, Telegram and language. Not moved: statistics. Automatic certificates are issued again after the DNS switch, usually within minutes. The archive holds passwords and private keys: keep it private. It also serves as a backup.
 
