@@ -150,7 +150,7 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 - Allowed after an IP check: Google, PageSpeed, Bing, OpenAI search.
 - Allowed by name only (can be spoofed): Yandex, DuckDuckGo, Apple, Claude search, Perplexity, social previews.
 
-**Your own rules:** the `WAF` button above the domain list. Every bot above has a switch: on = passes without the check, off = blocked (check-host: off = gets the check). Below you can let something of your own through, for example a payment system, a mobile app or an API:
+**Your own rules:** the `WAF` button above the domain list. Every bot above has a switch: on = passes without the check, off = blocked (check-host: off = gets the check). On the second tab, `Your permissions`, you can let something of your own through, for example a payment system, a mobile app or an API:
 - **IP** address or range: the most reliable way;
 - **Page**: `/api/` lets through every page that begins with this address;
 - **Bot name**: a part of the User-Agent. It is easy to fake, so prefer the IP.
