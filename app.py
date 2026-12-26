@@ -230,10 +230,7 @@ def refresh_cloudflare():
         return
     old = cf_ranges()
     if cf_ranges(refresh=True) != old:
-        with lock:
-            for name, d in list(domains.items()):
-                if d.get("cf"):
-                    apply(name, d)
+        update_confs(lambda name, d: d.get("cf"))
 
 def expiry_loop():
     while True:
@@ -486,6 +483,101 @@ def main_host(name, d):
     """Sayt xizmat qiladigan asosiy nom: "domen -> www" rejimida www.domen."""
     return f"www.{name}" if d.get("www") and d.get("www_main") else name
 
+class Ask(ValueError):
+    """Xato emas, shubha: foydalanuvchi tasdiqlasa ("force"), davom etiladi."""
+
+def bare(host):
+    return host.removeprefix("www.")
+
+def new_home(value, name):
+    """Yangi domen manzili. "yangi.uz" ham, "https://yangi.uz/sahifa" ham bo'laveradi. Natija: "https://yangi.uz"."""
+    value = str(value or "").strip().lower()
+    try:
+        u = urllib.parse.urlsplit(value if "://" in value else f"https://{value}")
+        scheme, host = u.scheme, (u.hostname or "").rstrip(".")
+    except ValueError:
+        scheme = host = ""
+    if scheme not in ("http", "https") or len(value.split()) != 1 or not DOMAIN_RE.fullmatch(host):
+        raise ValueError("Domen noto'g'ri (masalan: example.com)")
+    if bare(host) == bare(name):
+        raise ValueError("Yangi domen boshqa bo'lishi kerak")
+    for key in (host, bare(host)):
+        if key in domains:                       # paneldagi domen: ortiqcha http -> https -> www qadamlarisiz
+            return f"{'https' if domains[key]['ssl'] else 'http'}://{main_host(key, domains[key])}"
+    return f"{scheme}://{host}"
+
+def no_loop(name, to, known):
+    """Yo'naltirishlar zanjiri (A -> B -> A) boshiga qaytmasin."""
+    seen = {bare(name)}
+    while to:
+        host = urllib.parse.urlsplit(to).hostname
+        if bare(host) in seen:
+            raise ValueError("Yo'naltirishlar aylanib shu domenga qaytadi, sayt ochilmay qoladi")
+        seen.add(bare(host))
+        to = (known.get(host) or known.get(bare(host)) or {}).get("to")
+
+def probe(to, name):
+    """Yangi domen ochiladimi va eski domenga qaytarmaydimi: aks holda ikkala domen ham ishlamay qoladi."""
+    u = urllib.parse.urlsplit(to)
+    host, https = u.hostname, u.scheme == "https"
+    dead = Ask(f"{host} hozir ochilmayapti. Avval yangi domen ishlashi kerak")
+    key = host if host in domains else bare(host)
+    d = domains.get(key)
+    dns = dns_check(host)
+    if not dns["ips"] or d and d["paused"]:
+        raise dead
+    at = "127.0.0.1" if dns["ok"] else dns["ips"][0]
+    if https and not live_cert(host, (at, 443))[0]:
+        raise dead
+    if d and d.get("to"):
+        return
+    try:
+        code, _, _, away = home(key, d or {"ip": at, "port": 443 if https else 80, "ssl": https, "www": True, "www_main": host.startswith("www.")}, lambda text: True)
+    except Exception:
+        raise dead
+    if away and bare(away) == bare(name):
+        raise ValueError(f"{host} hozir {away} ga qaytaryapti, sayt cheksiz aylanib qoladi. Avval saytning o'z sozlamasida asosiy manzilni yangi domenga o'zgartiring")
+    if code >= 500:
+        raise dead
+
+def redirect_to(body, name):
+    """Foydalanuvchi yozgan yangi domenni tekshiradi (tarmoq so'rovi bor, lock ichida chaqirilmaydi)."""
+    to = new_home(body["to"], name)
+    no_loop(name, to, domains)
+    if not DRY and not body.get("force"):
+        probe(to, name)
+    return to
+
+def set_redirect(body):
+    """Domenni butunlay boshqa domenga yo'naltiradi. to bo'sh: sayt yana o'z serveridan ochiladi."""
+    name = body.get("domain")
+    if name not in domains:
+        raise ValueError("Domen topilmadi")
+    to = redirect_to(body, name) if body.get("to") else ""
+    with lock:
+        if name not in domains:
+            raise ValueError("Domen topilmadi")
+        d = {k: v for k, v in domains[name].items() if k != "to"}
+        if to:
+            d["to"] = to
+        elif not d["ip"]:                        # faqat yo'naltirish uchun qo'shilgan domen
+            raise ValueError('Avval "IP / port" tugmasida sayt turgan serverning IP manzilini yozing')
+        try:
+            apply(name, d)
+        except Exception:
+            write_conf(name, render(name, domains[name]))
+            raise
+        domains[name] = d
+        monitor.pop(name, None)
+        alerts.pop(name, None)
+        save()
+    if watched(d):
+        threading.Thread(target=check, args=(name, d), daemon=True).start()
+
+def watched(d):
+    """Monitoring yoqilganmi. Yo'naltirilgan domenda tekshiradigan sayt yo'q."""
+    return d.get("mon", True) and not d.get("to")
+
 def www_mode(value):
     """'' o'chiq, 'from' www->domen, 'to' domen->www."""
     return "from" if value is True else value if value in ("from", "to") else ""
@@ -499,6 +591,9 @@ def proxy(name, d, headers, matcher=""):
         out += f"\t\ttransport http {{\n\t\t\ttls_server_name {name}\n\t\t\ttls_insecure_skip_verify\n\t\t}}\n"
     return out + "\t}\n"
 
+# Yo'naltirish muddati: usiz brauzer 301 ni doim eslab qoladi, sozlama o'zgarsa ham eskisiga yuboraveradi
+REDIR = "\theader Cache-Control max-age=3600\n\tredir {}{{uri}} permanent\n"
+
 def render(name, d):
     logged = d.get("stats", True)
     if logged:
@@ -509,6 +604,10 @@ def render(name, d):
     waf = d.get("waf") and d["ssl"] and not d["paused"]
     # Alt-Svc: clear — brauzerga HTTP/3 taklif qilinmaydi, avval eslab qolgani ham unutiladi
     h3 = "\theader Alt-Svc clear\n" if d["ssl"] and d.get("h3") is False else ""
+    log = stats.log_block(name) if logged else ""
+    if d.get("to") and not d["paused"]:          # butunlay boshqa domenga, sahifa manzili saqlanadi
+        hosts = ", ".join(h if d["ssl"] else f"http://{h}" for h in [name] + ([f"www.{name}"] if d.get("www") else []))
+        return f"{hosts} {{\n{tls}{h3}{log}{REDIR.format(d['to'])}}}\n"
     internal = ""
     if d["paused"]:
         body = "\trespond 503\n"
@@ -530,12 +629,12 @@ def render(name, d):
         if waf:
             inner = ["X-Real-IP {header.X-Real-IP}", "X-Forwarded-For {header.X-Real-IP}", "X-Forwarded-Proto https"]
             internal = f"http://{host}:{BACKEND_PORT} {{\n\tbind 127.0.0.1\n{proxy(host, d, inner)}}}\n"
-    out = f"{address} {{\n{tls}{h3}{stats.log_block(name) if logged else ''}{body}}}\n"
+    out = f"{address} {{\n{tls}{h3}{log}{body}}}\n"
     if d.get("www"):
         scheme = "https" if d["ssl"] else "http"
         other = name if host != name else f"www.{name}"
         source = other if d["ssl"] else f"http://{other}"
-        out += f"{source} {{\n{tls}{h3}\tredir {scheme}://{host}{{uri}} permanent\n}}\n"
+        out += f"{source} {{\n{tls}{h3}{REDIR.format(f'{scheme}://{host}')}}}\n"
     return out + internal
 
 def reload_caddy():
@@ -564,6 +663,22 @@ def write_confs(texts):
 def write_conf(name, text):
     write_confs({name: text})
 
+def write_all(texts):
+    """Ko'p domen: Caddy bir marta yangilanadi. Rad etsa, bittalab yoziladi: bitta domen sabab hammasi qolib ketmasin.
+    Yozilmaganlari: {domen: xato}."""
+    try:
+        if texts:
+            write_confs(texts)
+        return {}
+    except Exception:
+        bad = {}
+        for name, text in texts.items():
+            try:
+                write_conf(name, text)
+            except Exception as e:
+                bad[name] = e
+        return bad
+
 def conf(name, d):
     if d["ssl"] and custom(name):
         hosts = [name] + ([f"www.{name}"] if d.get("www") else [])
@@ -580,6 +695,20 @@ def forget_cert(name):
 def apply(name, d):
     write_conf(name, conf(name, d))
     forget_cert(name)
+
+def update_confs(which=lambda name, d: True):
+    """Matni o'zgargan config'larni qayta yozadi (xato bo'lsa, o'sha domenning eski config'i qoladi)."""
+    with lock:
+        texts = {}
+        for name, d in list(domains.items()):
+            try:
+                path = CONF_DIR / f"dp-{name}.caddy"
+                if which(name, d) and (not path.exists() or path.read_text() != render(name, d)):
+                    texts[name] = conf(name, d)
+            except Exception as e:
+                print(f"{name}: {e}", file=sys.stderr)
+        for name, e in write_all(texts).items():
+            print(f"{name}: {e}", file=sys.stderr)
 
 class OriginHTTPS(http.client.HTTPSConnection):
     """IP'ga ulanadi, lekin Caddy kabi sayt nomini (SNI) aytadi. Sertifikat tekshirilmaydi: origin'da ko'pincha self-signed."""
@@ -619,8 +748,9 @@ def read_page(r, deadline, done):
             look = len(raw) * 2
 
 def home(name, d, done):
-    """Origin'dagi bosh sahifa: (status, javob vaqti ms, matn). Shu sayt ichidagi yo'naltirishlar kuzatiladi."""
-    host, path, start, ms = main_host(name, d), "/", time.time(), None
+    """Origin'dagi bosh sahifa: (status, javob vaqti ms, matn, boshqa domenga yo'naltirsa uning nomi).
+    Shu sayt ichidagi yo'naltirishlar kuzatiladi."""
+    host, path, start, ms, away = main_host(name, d), "/", time.time(), None, None
     for hop in range(4):
         c = connect(d, host)
         try:
@@ -631,10 +761,12 @@ def home(name, d, done):
             if r.status in (301, 302, 303, 307, 308) and hop < 3:
                 to = urllib.parse.urlsplit(urllib.parse.urljoin(f"http://{host}{path}", r.getheader("Location") or ""))
                 target = urllib.parse.quote((to.path or "/") + (f"?{to.query}" if to.query else ""), safe="/%?=&;:+,@!$'()*~[]", encoding="latin-1")
-                if to.hostname in (name, f"www.{name}") and (to.hostname, target) != (host, path):
+                if to.hostname not in (name, f"www.{name}"):
+                    away = to.hostname
+                elif (to.hostname, target) != (host, path):
                     host, path = to.hostname, target
                     continue
-            return r.status, ms, read_page(r, start + 20, done)
+            return r.status, ms, read_page(r, start + 20, done), away
         finally:
             c.close()
 
@@ -655,7 +787,7 @@ def check(name, d):
     try:
         if word:
             has = lambda text: flat(word) in flat(text)
-            code, ms, text = home(name, d, has)
+            code, ms, text, _ = home(name, d, has)
             state = {"online": code < 500, "ms": ms}
             if code < 500 and not has(text):
                 state.update(online=False, word=False)
@@ -669,7 +801,7 @@ def check(name, d):
     except Exception:
         pass
     now = domains.get(name)
-    if not now or now.get("word") != word:    # tekshiruv paytida domen o'chirilgan yoki so'z o'zgargan
+    if not now or now.get("word") != word or now.get("to"):    # tekshiruv paytida domen o'chirilgan yoki sozlama o'zgargan
         return
     monitor[name] = state
     if now.get("mon", True):
@@ -700,7 +832,7 @@ def set_word(body):
         monitor.pop(name, None)
         alerts.pop(name, None)
         save()
-    if d.get("mon", True):
+    if watched(d):
         threading.Thread(target=check, args=(name, d), daemon=True).start()
 
 def suggest_word(name):
@@ -720,7 +852,7 @@ def monitor_loop():
     while True:
         now = time.monotonic()
         for name, d in list(domains.items()):
-            if d.get("mon", True) and now - last.get(name, float("-inf")) >= d.get("interval", 30):
+            if watched(d) and now - last.get(name, float("-inf")) >= d.get("interval", 30):
                 last[name] = now
                 threading.Thread(target=check, args=(name, d), daemon=True).start()
         time.sleep(1)
@@ -842,14 +974,15 @@ def add(body):
     name = str(body.get("domain", "")).strip().lower()
     if not DOMAIN_RE.match(name):
         raise ValueError("Domen noto'g'ri (masalan: example.com)")
-    ip, port = origin(body)
+    to = new_home(body["to"], name) if body.get("to") else ""
+    ip, port = ("", 80) if to else origin(body)
     mode = "" if name.startswith("www.") else www_mode(body.get("www"))
     www = bool(mode)
     taken = set(domains) | {f"www.{n}" for n, x in domains.items() if x.get("www")}
     if name in taken or (www and f"www.{name}" in taken):
         raise ValueError("Bu domen allaqachon qo'shilgan")
     d = {"ip": ip, "port": port, "ssl": bool(body.get("ssl")), "paused": False, "www": www, "www_main": mode == "to", "waf": False, "cf": bool(body.get("cf")),
-         "added": datetime.now().strftime("%d.%m.%Y, %H:%M")}
+         "added": datetime.now().strftime("%d.%m.%Y, %H:%M"), **({"to": to} if to else {})}
     shutil.rmtree(CERTS / name, ignore_errors=True)
     try:
         if d["cf"]:
@@ -864,7 +997,8 @@ def add(body):
         raise
     domains[name] = d
     save()
-    threading.Thread(target=check, args=(name, d)).start()
+    if watched(d):
+        threading.Thread(target=check, args=(name, d)).start()
 
 def action(body):
     name, act = body.get("domain"), body.get("action")
@@ -890,7 +1024,7 @@ def action(body):
         domains[name] = d
         monitor.pop(name, None)
         alerts.pop(name, None)
-        if d["mon"]:
+        if watched(d):
             threading.Thread(target=check, args=(name, d)).start()
     elif act in ("cert", "uncert"):
         d = {**domains[name], "ssl": True}
@@ -920,7 +1054,9 @@ def action(body):
         if act == "h3": d["h3"] = not d.get("h3", True)
         if act == "ssl":
             if d["ssl"] and d.get("waf"):
-                raise ValueError("Avval WAF'ni o'chiring: u faqat SSL bilan ishlaydi")
+                if not d.get("to"):
+                    raise ValueError("Avval WAF'ni o'chiring: u faqat SSL bilan ishlaydi")
+                d["waf"] = False                 # yo'naltirilgan domenda WAF tugmasi ko'rinmaydi
             d["ssl"] = not d["ssl"]
         if act == "waf":
             if not d.get("waf"):
@@ -949,7 +1085,7 @@ def action(body):
         domains[name] = d
         if act == "stats" and not d["stats"]:
             stats.forget(name)      # loglar va yig'ilgan raqamlar o'chiriladi
-        if d.get("mon", True):
+        if watched(d):
             threading.Thread(target=check, args=(name, d)).start()
     else:
         raise ValueError("Noma'lum amal")
@@ -1012,7 +1148,8 @@ def make_backup():
 
 def clean(name, d):
     """Fayldagi sozlama: faqat ma'lum maydonlar, har biri tekshirilgan holda."""
-    ip, port = origin(d)
+    to = new_home(d["to"], name) if d.get("to") else ""
+    ip, port = ("", 80) if to and not d.get("ip") else origin(d)
     www = d.get("www") is True and not name.startswith("www.")
     out = {"ip": ip, "port": port, "ssl": d.get("ssl") is True, "paused": d.get("paused") is True,
            "www": www, "www_main": www and d.get("www_main") is True, "cf": d.get("cf") is True,
@@ -1024,6 +1161,8 @@ def clean(name, d):
     word = " ".join(str(d.get("word") or "").split())[:100]
     if word:
         out["word"] = word
+    if to:
+        out["to"] = to
     return out
 
 def restore(body):
@@ -1063,6 +1202,7 @@ def restore(body):
             n = clean(name, d)
             if n["www"] and f"www.{name}" in taken:
                 raise ValueError("Bu domen allaqachon qo'shilgan")
+            no_loop(name, n.get("to"), {**domains, **new})
             if n["waf"] and not waf:
                 n["waf"] = False
                 out["nowaf"].append(name)
@@ -1073,15 +1213,8 @@ def restore(body):
             taken |= {name} | ({f"www.{name}"} if n["www"] else set())
         except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
             failed(name, e)
-    try:
-        if texts:
-            write_confs(texts)
-    except Exception:                   # bitta domen sabab hammasi rad etilmasin
-        for name, text in texts.items():
-            try:
-                write_conf(name, text)
-            except Exception as e:
-                failed(name, e)
+    for name, e in write_all(texts).items():
+        failed(name, e)
     for name in new:
         forget_cert(name)
     domains.update(new)
@@ -1210,7 +1343,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"token_set": bool(cfg["token"]), "chat": cfg["chat"]})
         elif self.path == "/api/domains":
             self.send(200, [{"domain": n, **d, "mon": d.get("mon", True), "interval": d.get("interval", 30),
-                             "monitor": monitor.get(n) if d.get("mon", True) else None, "custom": cert_info(n), "ssl_days": ssl_days(n, d), "stats": stats.summary(n) if d.get("stats", True) else None} for n, d in list(domains.items())])
+                             "monitor": monitor.get(n) if watched(d) else None, "custom": cert_info(n), "ssl_days": ssl_days(n, d), "stats": stats.summary(n) if d.get("stats", True) else None} for n, d in list(domains.items())])
         else:
             self.send(404, {"error": "Topilmadi"})
 
@@ -1246,6 +1379,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/word":
                 set_word(body)
                 return self.send(200, {"ok": True})
+            if self.path == "/api/redirect":
+                set_redirect(body)
+                return self.send(200, {"ok": True})
             if self.path == "/api/backup":
                 with lock:
                     result = make_backup()
@@ -1261,22 +1397,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": True})
             fn = {"/api/add": add, "/api/action": action}.get(self.path)
             if not fn: return self.send(404, {"error": "Topilmadi"})
+            if fn is add and body.get("to"):
+                body["to"] = redirect_to(body, str(body.get("domain", "")).strip().lower())
             with lock:
                 fn(body)
             self.send(200, {"ok": True})
         except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
-            self.send(400, {"error": str(e)})
+            self.send(400, {"error": str(e), "ask": isinstance(e, Ask)})
 
 def stats_loop():
-    # yangilanishdan keyin eski domenlarga ham log yoqiladi (xato bo'lsa eski config qoladi)
-    with lock:
-        for name, d in list(domains.items()):
-            try:
-                path = CONF_DIR / f"dp-{name}.caddy"
-                if not path.exists() or path.read_text() != render(name, d):
-                    apply(name, d)
-            except Exception as e:
-                print(f"{name}: {e}", file=sys.stderr)
+    update_confs()                      # panel yangilangan bo'lsa, eski domenlar ham yangi ko'rinishga o'tadi
     while True:
         try:
             stats.collect(domains)

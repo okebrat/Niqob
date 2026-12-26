@@ -72,9 +72,15 @@ While you type the domain, the panel shows whether its DNS points to this server
 - **Reapply settings:** writes the domain's Caddy config again and reloads Caddy. If the domain has no certificate yet, Caddy tries again at once.
 - **SSL, CF, WAF:** switch each on or off per domain. WAF needs SSL.
 - **www redirect:** off, www → domain or domain → www.
+- **Domain redirect:** sends everyone who opens this domain to a new one and keeps the page address: `old.com/page?x=1` → `new.com/page?x=1` (301). The panel first checks that the new domain opens and does not send visitors back to the old one. The site settings are kept, so it can be turned off at any time; browsers remember the redirect for up to an hour. While it is on, WAF, monitoring and the keyword do nothing. The www name goes to the new domain too if `www redirect` is on. A domain that has no site can be added right away as a redirect: tick `Redirect to another domain` in the form, no origin IP is needed.
 - **HTTP/3:** on by default, needs SSL. Turn it off if providers limit HTTP/3 (UDP) and the site opens slowly or not at all. The panel then answers `Alt-Svc: clear`: browsers stop using HTTP/3, forget that it was offered, and the site works over HTTP/2. The server itself still accepts HTTP/3, so a direct test may show it. For a domain behind Cloudflare turn HTTP/3 off in Cloudflare.
 - **Keyword:** a word that monitoring looks for on the home page (see Monitoring).
 - **Delete:** removes the config, statistics, logs and uploaded certificate. **First point the DNS A record back to the site server**, otherwise the site stops opening.
+
+## Move a site to a new domain
+1. Add the new domain with the same origin IP and point its DNS A record to the panel.
+2. Change the main address to the new domain in the site's own settings (CMS). Otherwise the site sends visitors back to the old domain.
+3. When the new domain opens, press `Domain redirect` on the old domain's row and enter the new one. Keep the old domain and its DNS record.
 
 ## Server load
 A row at the top of the panel shows the panel server's CPU, RAM, disk and network speed (red from 90%). It is read from `/proc` only while the panel is open; no history is kept and nothing extra is installed.
