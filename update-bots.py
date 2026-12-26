@@ -35,7 +35,7 @@ DNS = {"google": "(googlebot|google)[.]com", "bing": "search[.]msn[.]com", "yand
 # the request only to keep Anubis from remembering the first answer forever
 DNS_DOWN = {"yandex": ("yandex.com", "yandex.ru"), "apple": ("apple.com", "icloud.com")}
 # Matched by name only (no IP check, can be spoofed)
-BY_NAME = [("social-preview", r"facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|TelegramBot")]
+BY_NAME = [("social-preview", r"facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|TelegramBot|vkShare|OdklBot|Discordbot|Slackbot|Slack-ImgProxy|^Viber")]
 # A domain behind Cloudflare without the Cloudflare mode: every visitor has a Cloudflare address, so only the name is left
 CLOUDFLARE = ["https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6"]
 
@@ -43,7 +43,9 @@ CLOUDFLARE = ["https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/i
 GROUP = {"oai-search": "ai-search", "chatgpt-user": "ai-search", "claude": "ai-search", "perplexity": "ai-search", "social-preview": "social"}
 
 # AI training crawlers: blocked by default (AI search bots are not affected)
-AI_TRAINING = r"GPTBot|ClaudeBot|anthropic-ai|CCBot|Bytespider|Amazonbot|meta-externalagent|Meta-ExternalAgent"
+AI_TRAINING = (r"(?i)GPTBot|ClaudeBot|Claude-Web|anthropic-ai|CCBot|Bytespider|TikTokSpider|Amazonbot|meta-externalagent|meta-externalfetcher|FacebookBot"
+               r"|cohere-|MistralAI-Training|DeepSeekBot|KimiBot|MoonshotBot|DoubaoBot|PanguBot|Diffbot|omgili|webzio|Timpibot|AI2Bot"
+               r"|img2dataset|Cotoyogi|ICC-Crawler")
 
 # CSS, JS, images and fonts are not challenged: without the Anubis cookie they would load
 # as the challenge page and the site would show unstyled. Folders with a dot are not
