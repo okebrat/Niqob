@@ -40,6 +40,10 @@ LANG_FILE = DATA.parent / "lang.txt"
 TG_FILE = DATA.parent / "telegram.json"     # panelda kiritilgan Telegram sozlamasi
 CF_URLS = ("https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6")
 ANUBIS_ENV = Path("/etc/anubis/panel.env")
+WAF_FILE = DATA.parent / "waf.json"          # paneldagi "WAF" oynasi; update-bots.py shundan qoida tuzadi
+# bot -> standart holati (True: tekshiruvsiz o'tadi). Nomlar update-bots.py dagi bilan bir xil
+BOTS = {"google": True, "bing": True, "yandex": True, "duckduckgo": True, "apple": True, "pagespeed": True,
+        "ai-search": True, "social": True, "ai-training": False, "check-host": False}
 fails = {}       # parol taxmin qilishga qarshi: ip -> [urinishlar, blok tugash vaqti]
 alerts = {}      # domen -> {"fails": n, "down": bool}
 monitor = {}
@@ -426,6 +430,93 @@ def anubis_up():
         return "POLICY_FNAME=" in ANUBIS_ENV.read_text()
     except OSError:
         return False
+
+# Shu matnlar ichida uchraydigan nom bilan ruxsat berilsa, oddiy brauzerlar (va ularga o'xshatilgan botlar) ham o'tib ketadi
+BROWSERS = ("mozilla/5.0 (windows nt 10.0; win64; x64) applewebkit/537.36 (khtml, like gecko) chrome/140.0.0.0 safari/537.36 edg/140.0.0.0 opr/120.0.0.0 "
+            "mozilla/5.0 (iphone; cpu iphone os 18_0 like mac os x) applewebkit/605.1.15 (khtml, like gecko) version/18.0 mobile/15e148 safari/604.1 "
+            "mozilla/5.0 (macintosh; intel mac os x 10_15_7) mozilla/5.0 (x11; linux x86_64; rv:140.0) gecko/20100101 firefox/140.0 "
+            "mozilla/5.0 (linux; android 15; k) mozilla/5.0 (compatible; opera")
+
+def waf_entry(kind, value):
+    """O'z ruxsatini tekshiradi va bir xil ko'rinishga keltiradi."""
+    value = " ".join(str(value or "").split())
+    if kind == "ip":
+        try:
+            net = ipaddress.ip_network(value, strict=False)
+        except ValueError:
+            raise ValueError(f"IP manzil noto'g'ri: {value[:60]}")
+        if net.prefixlen < (8 if net.version == 4 else 16):
+            raise ValueError(f"IP oraliq juda keng: {value[:60]}")
+        value = str(net.network_address if net.num_addresses == 1 else net)
+    elif kind == "path":
+        if "://" in value:
+            value = urllib.parse.urlsplit(value).path
+        elif not value.startswith("/") and bare(value.split("/", 1)[0].lower()) in {bare(n) for n in domains}:
+            value = "/" + value.partition("/")[2]          # "sayt.uz/api/" deb yozilgan
+        value = "/" + urllib.parse.unquote(re.split(r"[?#]", value, maxsplit=1)[0]).lstrip("/")
+        if value == "/":
+            raise ValueError("Butun saytga ruxsat berib bo'lmaydi. Sahifa manzilini yozing, masalan /api/")
+        if ".." in value or "//" in value or len(value) > 200 or re.search(r"[\s\x00-\x1f]", value):
+            raise ValueError(f"Sahifa manzili noto'g'ri: {value[:60]}")
+    elif kind == "agent":
+        if not 3 <= len(value) <= 100:
+            raise ValueError("Bot nomi 3-100 belgi bo'lsin")
+        if value.lower() in BROWSERS:
+            raise ValueError(f"Bu nom oddiy brauzerlarda ham bor, himoya ochilib qoladi: {value}")
+    else:
+        raise ValueError("Noma'lum amal")
+    return {"type": kind, "value": value}
+
+def waf_rules():
+    try:
+        saved = json.loads(WAF_FILE.read_text())
+    except (OSError, ValueError):
+        saved = {}
+    return {"bots": {**BOTS, **{k: v for k, v in saved.get("bots", {}).items() if k in BOTS}}, "allow": saved.get("allow", [])}
+
+def waf_parse(body):
+    """Kelgan sozlama -> faylga yoziladigan ko'rinish (standartdan farq qilganlari)."""
+    bots, rows = body.get("bots"), body.get("allow")
+    if not isinstance(bots, dict) or not isinstance(rows, list) or len(rows) > 100:
+        raise ValueError("So'rov noto'g'ri")
+    allow = []
+    for r in rows:
+        r = waf_entry(r.get("type"), r.get("value")) if isinstance(r, dict) else None
+        if r and r not in allow:
+            allow.append(r)
+    return {"bots": {k: bool(bots[k]) for k in BOTS if k in bots and bool(bots[k]) != BOTS[k]}, "allow": allow}
+
+def waf_write(data):
+    tmp = WAF_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    tmp.replace(WAF_FILE)
+
+def waf_apply():
+    """Qoidalarni qayta tuzadi. Anubis yangisi bilan ishga tushmasa, skript eskisini qaytaradi."""
+    if DRY:
+        return
+    p = subprocess.run([sys.executable, "-I", str(BASE / "update-bots.py")], capture_output=True, text=True, timeout=180,
+                       env={**os.environ, "RULES_PATH": str(WAF_FILE)})
+    if p.returncode:
+        print("WAF qoidalari:", (p.stderr or p.stdout).strip()[-1500:], file=sys.stderr)
+        raise ValueError("Qoidalar saqlanmadi, eskilari ishlayapti. Sababi serverda: journalctl -u niqob")
+
+def waf_save(body):
+    data = waf_parse(body)
+    if not anubis_up():
+        raise ValueError("Anubis ishlamayapti. README dagi o'rnatish bo'limiga qarang")
+    if not anubis_lock.acquire(blocking=False):
+        raise ValueError("Oldingi o'zgarish hali tugamadi, biroz kuting")
+    try:
+        old = WAF_FILE.read_bytes() if WAF_FILE.exists() else None
+        waf_write(data)
+        try:
+            waf_apply()
+        except Exception:
+            WAF_FILE.unlink() if old is None else WAF_FILE.write_bytes(old)
+            raise
+    finally:
+        anubis_lock.release()
 
 def install_anubis():
     """Faqat tayyor skriptlarni ishga tushiradi: foydalanuvchidan hech qanday qiymat olinmaydi."""
@@ -1127,7 +1218,7 @@ def make_backup():
         out[name] = dict(d)
         if custom(name):
             out[name].update(cert=(CERTS / name / "fullchain.pem").read_text(), key=(CERTS / name / "privkey.pem").read_text())
-    blob = seal(zlib.compress(json.dumps({"ip": server_ip(), "domains": out, "telegram": tg_load()}).encode()), PASSWORD)
+    blob = seal(zlib.compress(json.dumps({"ip": server_ip(), "domains": out, "telegram": tg_load(), **({"waf": waf_rules()} if WAF_FILE.exists() else {})}).encode()), PASSWORD)
     now = time.time()
     for k in [k for k, (until, _) in backups.items() if until < now] + list(backups)[:-2]:
         backups.pop(k, None)
@@ -1167,7 +1258,7 @@ def restore(body):
         items = list(box["domains"].items())
     except (zlib.error, ValueError, KeyError, TypeError, AttributeError):
         raise ValueError(BAD_FILE)
-    out = {"added": [], "skipped": [], "nowaf": [], "failed": [], "telegram": False, "ip": server_ip()}
+    out = {"added": [], "skipped": [], "nowaf": [], "failed": [], "telegram": False, "rules": False, "ip": server_ip()}
     out["moved"] = box.get("ip") != out["ip"]           # fayl boshqa serverda olingan
     taken = set(domains) | {f"www.{n}" for n, x in domains.items() if x.get("www")}
     waf, new, texts = anubis_up(), {}, {}
@@ -1213,7 +1304,22 @@ def restore(body):
         if TOKEN_RE.fullmatch(token) and CHAT_RE.fullmatch(chat):
             tg_write({"token": token, "chat": chat})
             out["telegram"] = True
+    if isinstance(box.get("waf"), dict) and not WAF_FILE.exists():      # bu panelda qoida o'zgartirilgan bo'lsa, tegilmaydi
+        try:
+            waf_write(waf_parse(box["waf"]))
+            out["rules"] = True
+            if waf:
+                threading.Thread(target=waf_later, daemon=True).start()
+        except ValueError as e:
+            print("WAF qoidalari:", e, file=sys.stderr)
     return out
+
+def waf_later():
+    try:
+        with anubis_lock:
+            waf_apply()
+    except Exception as e:
+        print("WAF qoidalari:", e, file=sys.stderr)
 
 def need_dns(names, moved):
     """Tiklangan domenlarning DNS'i hali bu serverga qaramagan nomlari. Cloudflare haqiqiy manzilni ko'rsatmaydi:
@@ -1322,6 +1428,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/tg":        # tokenning o'zi brauzerga qaytarilmaydi
             cfg = tg_load()
             self.send(200, {"token_set": bool(cfg["token"]), "chat": cfg["chat"]})
+        elif self.path == "/api/waf":
+            self.send(200, {"up": anubis_up(), **waf_rules()})
         elif self.path == "/api/domains":
             self.send(200, [{"domain": n, **d, "mon": d.get("mon", True), "interval": d.get("interval", 30),
                              "monitor": monitor.get(n) if watched(d) else None, "custom": cert_info(n), "ssl_days": ssl_days(n, d), "stats": stats.summary(n) if d.get("stats", True) else None} for n, d in list(domains.items())])
@@ -1356,6 +1464,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not DRY:
                     with lock:
                         start_update()
+                return self.send(200, {"ok": True})
+            if self.path == "/api/waf":
+                waf_save(body)
                 return self.send(200, {"ok": True})
             if self.path == "/api/redirect":
                 set_redirect(body)

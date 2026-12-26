@@ -144,11 +144,18 @@ Then turn on WAF for a domain (SSL must be on). If Anubis is missing, the panel 
 This is **not** a full WAF: it does not stop SQL injection or XSS. After enabling it, check APIs, webhooks and mobile apps.
 
 The installer adds rules (refresh: `sudo niqob-bots`):
-- check-host.net gets the Anubis page, not the site (it may still show `200`). Remove the `check-host` rule in `update-bots.py` to let it through.
+- check-host.net gets the Anubis page, not the site (it may still show `200`).
 - Not checked: CSS, JS, images, fonts (and the DataLife Engine script `/engine/classes/min/index.php`), so pages never load unstyled.
 - Blocked: AI training crawlers (GPTBot, ClaudeBot, CCBot, Bytespider and others).
 - Allowed after an IP check: Google, PageSpeed, Bing, OpenAI search.
 - Allowed by name only (can be spoofed): Yandex, DuckDuckGo, Apple, Claude search, Perplexity, social previews.
+
+**Your own rules:** the `WAF` button above the domain list. Every bot above has a switch: on = passes without the check, off = blocked (check-host: off = gets the check). Below you can let something of your own through, for example a payment system, a mobile app or an API:
+- **IP** address or range: the most reliable way;
+- **Page**: `/api/` lets through every page that begins with this address;
+- **Bot name**: a part of the User-Agent. It is easy to fake, so prefer the IP.
+
+The rules apply to every domain with WAF on. They are stored in `/opt/niqob/waf.json`, survive updates and go into the backup. Saving restarts Anubis: sites with WAF may return error 502 for a few seconds. If Anubis does not start with the new rules, the old ones are put back.
 
 Behind Cloudflare, enable Cloudflare mode, otherwise the bot IP checks see Cloudflare addresses.
 
@@ -161,7 +168,7 @@ There is no automatic migration from the earlier Nginx version: install on a cle
 
 ## Move to another server / backup
 **In the panel** (`Backup` at the bottom):
-1. In the old panel press `Download`. The file holds the domains with their settings, your own certificates with private keys, and the Telegram settings. It is encrypted (AES-256) with the panel password. Statistics and the password itself are not included.
+1. In the old panel press `Download`. The file holds the domains with their settings, your own certificates with private keys, the Telegram settings and your WAF rules. It is encrypted (AES-256) with the panel password. Statistics and the password itself are not included.
 2. On the new, clean server install the panel with any password (see Install; answer `y` to Anubis if you used WAF).
 3. In the new panel open `Backup`, choose the file, type the password of the **old** panel and press `Restore`. In the same panel where the file was made, leave the password empty.
 4. Point the DNS A records to the new server. After restoring, the panel lists the names whose DNS does not point to it yet. Keep the old server running until the sites open through the new one.

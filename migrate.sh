@@ -19,7 +19,7 @@ export)
   [ -f "$R/opt/$N/domains.json" ] || { echo "No domains found: nothing to export"; exit 1; }
   LIST=()
   for f in etc/$N.env etc/caddy/panel-certs opt/$N/domains.json \
-           opt/$N/telegram.json opt/$N/lang.txt; do
+           opt/$N/telegram.json opt/$N/lang.txt opt/$N/waf.json; do
     [ -e "$R/$f" ] && LIST+=("$f")
   done
   tar czf "$OUT" -C "${R:-/}" "${LIST[@]}"
@@ -43,7 +43,7 @@ import)
     echo "Some domains use WAF, but Anubis is not running here. Install it first (see README, Anubis)."; exit 1
   fi
   systemctl stop niqob
-  for f in domains.json telegram.json lang.txt; do
+  for f in domains.json telegram.json lang.txt waf.json; do
     [ -f "$SRC/$f" ] && install -m 600 "$SRC/$f" "$OPT/$f"
   done
   # settings of the old server, except its IP address
@@ -52,6 +52,7 @@ import)
     mkdir -p "$CERTS"; cp -r "$TMP/etc/caddy/panel-certs/." "$CERTS/"
   fi
   systemctl start niqob      # writes the Caddy config of every domain
+  if [ -f "$SRC/waf.json" ] && [ -x /usr/local/sbin/niqob-bots ]; then /usr/local/sbin/niqob-bots || true; fi
   echo "Imported. The panel password is now the one from the old server."
   echo "Next: 1) open the panel and check the domains"
   echo "      2) point the DNS A records to this server; the panel then asks for the certificates itself"
