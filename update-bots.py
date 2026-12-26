@@ -9,23 +9,35 @@ ENV = Path(os.getenv("ANUBIS_ENV", "/etc/anubis/panel.env"))
 CHOICE = Path(os.getenv("RULES_PATH", "/opt/niqob/waf.json"))     # written by the panel ("WAF" button)
 G = "https://developers.google.com/static/crawling/ipranges/common-crawlers.json"
 
-# name, User-Agent, official IP list
+# name, User-Agent, official IP lists
 VERIFIED = [
-    ("google", r"Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google", G),
-    ("pagespeed", r"Chrome-Lighthouse|PageSpeed", "https://www.gstatic.com/ipranges/goog.json"),
-    ("bing", r"bingbot", "https://www.bing.com/toolbox/bingbot.json"),
-    ("oai-search", r"OAI-SearchBot", "https://openai.com/searchbot.json"),
-    ("chatgpt-user", r"ChatGPT-User", "https://openai.com/chatgpt-user.json"),
+    ("google", r"Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google", [G]),
+    ("pagespeed", r"Chrome-Lighthouse|PageSpeed", ["https://www.gstatic.com/ipranges/goog.json"]),
+    ("bing", r"bingbot", ["https://www.bing.com/toolbox/bingbot.json"]),
+    ("oai-search", r"OAI-SearchBot", ["https://openai.com/searchbot.json"]),
+    ("chatgpt-user", r"ChatGPT-User", ["https://openai.com/chatgpt-user.json"]),
+    ("yandex", r"Yandex(Bot|Images|MobileBot|Accessibility)|yandex\.com/bots", []),
+    ("duckduckgo", r"DuckDuckBot|DuckAssistBot", ["https://duckduckgo.com/duckduckbot.json", "https://duckduckgo.com/duckassistbot.json"]),
+    ("apple", r"Applebot", ["https://search.developer.apple.com/applebot.json"]),
+    ("claude", r"Claude-User|Claude-SearchBot", ["https://claude.com/crawling/bots.json"]),
+    ("perplexity", r"PerplexityBot|Perplexity-User", ["https://www.perplexity.com/perplexitybot.json", "https://www.perplexity.com/perplexity-user.json"]),
 ]
+# Without a list these are never let through; the others are recognised by name until their list can be downloaded
+STRICT = {"google", "pagespeed", "bing", "oai-search", "chatgpt-user"}
+# Yandex has no list of its robots, only of its networks: https://yandex.ru/ips. The rest is checked by DNS
+YANDEX = """5.45.192.0/18 5.255.192.0/18 37.9.64.0/18 37.140.128.0/18 77.88.0.0/18 84.252.160.0/19 87.250.224.0/19 90.156.176.0/20
+92.255.112.0/20 93.158.128.0/18 95.108.128.0/17 141.8.128.0/18 178.154.128.0/18 185.32.187.0/24 213.180.192.0/19 2a02:6b8::/29""".split()
+# A bot with an address that is not in its list may still be real: its IP must have a name in this domain,
+# and that name must lead back to the same IP
+DNS = {"google": "(googlebot|google)[.]com", "bing": "search[.]msn[.]com", "yandex": "yandex[.](ru|com|net)", "apple": "applebot[.]apple[.]com"}
+# These two rely on DNS (Apple's list is not complete). If DNS does not work on this server, the name is trusted,
+# otherwise real robots would get the check page and could drop the site from search. The two domains are chosen by
+# the request only to keep Anubis from remembering the first answer forever
+DNS_DOWN = {"yandex": ("yandex.com", "yandex.ru"), "apple": ("apple.com", "icloud.com")}
 # Matched by name only (no IP check, can be spoofed)
-BY_NAME = [
-    ("yandex", r"Yandex(Bot|Images|MobileBot|Accessibility)"),
-    ("duckduckgo", r"DuckDuckBot|DuckAssistBot"),
-    ("apple", r"Applebot"),
-    ("claude", r"Claude-User|Claude-SearchBot"),
-    ("perplexity", r"PerplexityBot|Perplexity-User"),
-    ("social-preview", r"facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|TelegramBot"),
-]
+BY_NAME = [("social-preview", r"facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|TelegramBot")]
+# A domain behind Cloudflare without the Cloudflare mode: every visitor has a Cloudflare address, so only the name is left
+CLOUDFLARE = ["https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6"]
 
 # one switch in the panel for all of these
 GROUP = {"oai-search": "ai-search", "chatgpt-user": "ai-search", "claude": "ai-search", "perplexity": "ai-search", "social-preview": "social"}
@@ -42,9 +54,10 @@ DLE_MIN = r"^/engine/classes/min/index\.php$"
 
 def ranges(url):
     req = urllib.request.Request(url, headers={"User-Agent": "niqob/1.0"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        data = json.load(r)
-    out = [str(ipaddress.ip_network(p.get("ipv4Prefix") or p["ipv6Prefix"])) for p in data["prefixes"]]
+    with urllib.request.urlopen(req, timeout=10) as r:
+        text = r.read(5_000_000).decode()
+    nets = text.split() if url in CLOUDFLARE else [p.get("ipv4Prefix") or p["ipv6Prefix"] for p in json.loads(text)["prefixes"]]
+    out = [str(ipaddress.ip_network(n)) for n in nets]
     if not out:
         raise ValueError("empty list")
     return sorted(out)      # stable order, so that unchanged lists compare equal
@@ -92,18 +105,39 @@ def build(fetch=ranges):
                 {"name": "deny-ai-training", "user_agent_regex": AI_TRAINING, "action": "DENY"})
     bots.append({"name": "allow-static", "path_regex": STATIC, "action": "ALLOW"})
     bots.append({"name": "allow-dle-min", "path_regex": DLE_MIN, "action": "ALLOW"})
-    for name, ua, url in VERIFIED:
-        nets = None
-        if on.get(GROUP.get(name, name), True):
-            try:
-                nets = fetch(url)
-            except Exception as e:
-                nets = old.get(f"allow-{name}")
-                if nets is None:
-                    failed.append(f"{name} ({url}): {e}")
-                    continue
-                print(f"{name}: the IP list was not downloaded ({e}), the previous one stays", file=sys.stderr)
+    checked = []
+    for name, ua, urls in VERIFIED:
+        if not on.get(GROUP.get(name, name), True):
+            bots.append(rule(name, ua))
+            continue
+        try:
+            nets = sorted({n for u in urls for n in fetch(u)}) or YANDEX
+        except Exception as e:
+            nets = old.get(f"allow-{name}")
+            if nets is None and name in STRICT:
+                failed.append(f"{name} ({', '.join(urls)}): {e}")
+                continue
+            print(f"{name}: the IP list was not downloaded ({e}), " + ("the previous one stays" if nets else "recognised by name only for now"), file=sys.stderr)
+        if nets is None:
+            bots.append(rule(name, ua))
+            continue
+        checked.append(ua)
         bots.append(rule(name, ua, remote_addresses=nets))
+        if name in DNS:
+            bots.append({**rule(name, ua, expression=f'verifyFCrDNS(remoteAddress, "[.]{DNS[name]}$")'), "name": f"allow-{name}-dns"})
+        if name in DNS_DOWN:
+            bots.append({**rule(name, ua, expression='size(lookupHost(method == "GET" ? "%s" : "%s")) == 0' % DNS_DOWN[name]), "name": f"allow-{name}-dns-down"})
+    if checked:
+        # whoever only calls himself one of these bots gets the check
+        fake = "|".join(checked)
+        try:
+            cf = sorted({n for u in CLOUDFLARE for n in fetch(u)})
+        except Exception as e:
+            cf = old.get("behind-cloudflare")
+            print(f"cloudflare: the IP list was not downloaded ({e})", file=sys.stderr)
+        if cf:
+            bots.append({"name": "behind-cloudflare", "user_agent_regex": fake, "remote_addresses": cf, "action": "ALLOW"})
+        bots.append({"name": "fake-bots", "user_agent_regex": fake, "action": "CHALLENGE"})
     bots += [rule(n, ua) for n, ua in BY_NAME]
     bots += [{"import": "(data)/bots/_deny-pathological.yaml"},
              {"name": "check-host", "user_agent_regex": "CheckHost", "action": "ALLOW" if on.get("check-host") else "CHALLENGE"},

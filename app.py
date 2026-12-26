@@ -40,10 +40,12 @@ LANG_FILE = DATA.parent / "lang.txt"
 TG_FILE = DATA.parent / "telegram.json"     # panelda kiritilgan Telegram sozlamasi
 CF_URLS = ("https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6")
 ANUBIS_ENV = Path("/etc/anubis/panel.env")
+POLICY = Path(os.getenv("POLICY_PATH", "/etc/anubis/panel-policy.yaml"))
 WAF_FILE = DATA.parent / "waf.json"          # paneldagi "WAF" oynasi; update-bots.py shundan qoida tuzadi
 # bot -> standart holati (True: tekshiruvsiz o'tadi). Nomlar update-bots.py dagi bilan bir xil
 BOTS = {"google": True, "bing": True, "yandex": True, "duckduckgo": True, "apple": True, "pagespeed": True,
         "ai-search": True, "social": True, "ai-training": False, "check-host": False}
+BOT_GROUP = {"oai-search": "ai-search", "chatgpt-user": "ai-search", "claude": "ai-search", "perplexity": "ai-search", "social-preview": "social"}
 fails = {}       # parol taxmin qilishga qarshi: ip -> [urinishlar, blok tugash vaqti]
 alerts = {}      # domen -> {"fails": n, "down": bool}
 monitor = {}
@@ -473,6 +475,19 @@ def waf_rules():
     except (OSError, ValueError):
         saved = {}
     return {"bots": {**BOTS, **{k: v for k, v in saved.get("bots", {}).items() if k in BOTS}}, "allow": saved.get("allow", [])}
+
+def waf_named():
+    """Faqat nomiga qarab o'tkaziladigan botlar: IP ro'yxati umuman yo'q yoki shu serverga hali yuklanmagan."""
+    out = {"social", "ai-training", "check-host"}
+    try:
+        for b in json.loads(POLICY.read_text())["bots"]:
+            name = b.get("name", "")
+            if name.startswith("allow-") and b.get("user_agent_regex") and not b.get("remote_addresses") and not b.get("expression"):
+                name = name[6:]
+                out.add(BOT_GROUP.get(name, name))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return sorted(out & set(BOTS))
 
 def waf_parse(body):
     """Kelgan sozlama -> faylga yoziladigan ko'rinish (standartdan farq qilganlari)."""
@@ -1429,7 +1444,7 @@ class Handler(BaseHTTPRequestHandler):
             cfg = tg_load()
             self.send(200, {"token_set": bool(cfg["token"]), "chat": cfg["chat"]})
         elif self.path == "/api/waf":
-            self.send(200, {"up": anubis_up(), **waf_rules()})
+            self.send(200, {"up": anubis_up(), "named": waf_named(), **waf_rules()})
         elif self.path == "/api/domains":
             self.send(200, [{"domain": n, **d, "mon": d.get("mon", True), "interval": d.get("interval", 30),
                              "monitor": monitor.get(n) if watched(d) else None, "custom": cert_info(n), "ssl_days": ssl_days(n, d), "stats": stats.summary(n) if d.get("stats", True) else None} for n, d in list(domains.items())])

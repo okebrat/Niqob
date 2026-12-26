@@ -147,8 +147,9 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 - check-host.net gets the Anubis page, not the site (it may still show `200`).
 - Not checked: CSS, JS, images, fonts (and the DataLife Engine script `/engine/classes/min/index.php`), so pages never load unstyled.
 - Blocked: AI training crawlers (GPTBot, ClaudeBot, CCBot, Bytespider and others).
-- Allowed after an IP check: Google, PageSpeed, Bing, OpenAI search.
-- Allowed by name only (can be spoofed): Yandex, DuckDuckGo, Apple, Claude search, Perplexity, social previews.
+- Allowed after an IP check: Google, PageSpeed, Bing, Yandex, DuckDuckGo, Apple and AI search (ChatGPT, Claude, Perplexity). For Google, Bing, Yandex and Apple an address that is not in the list is also checked by DNS. A program that only calls itself one of these bots gets the Anubis page.
+- Allowed by name only (can be faked): link previews (Telegram, WhatsApp, Facebook and others). The `WAF` window marks such bots. DuckDuckGo, Claude and Perplexity are marked too while their IP list cannot be downloaded.
+- Not checked: programs that call themselves neither a browser nor one of these bots, for example `curl` or `python-requests`.
 
 **Your own rules:** the `WAF` button above the domain list. Every bot above has a switch: on = passes without the check, off = blocked (check-host: off = gets the check). On the second tab, `Your permissions`, you can let something of your own through, for example a payment system, a mobile app or an API:
 - **IP** address or range: the most reliable way;
@@ -157,7 +158,7 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 
 The rules apply to every domain with WAF on. They are stored in `/opt/niqob/waf.json`, survive updates and go into the backup. Saving restarts Anubis: sites with WAF may return error 502 for a few seconds. If Anubis does not start with the new rules, the old ones are put back.
 
-Behind Cloudflare, enable Cloudflare mode, otherwise the bot IP checks see Cloudflare addresses.
+Behind Cloudflare, enable Cloudflare mode. Without it every visitor has a Cloudflare address, so bots are recognised by name only.
 
 ## Update
 `cd ~/Niqob && git pull && bash update.sh`
