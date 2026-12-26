@@ -72,4 +72,4 @@ else
   echo "Done. $TUNNEL"
 fi
 
-echo "Update later: cd $SRC && git pull && bash update.sh"
+echo "Update later: Check for updates at the bottom of the panel, or: cd $SRC && git pull && bash update.sh"

@@ -61,8 +61,10 @@ sessions = load_sessions()
 def save_sessions():
     for k in [k for k, v in list(sessions.items()) if v <= time.time()]:
         sessions.pop(k, None)
-    SESSIONS.touch(mode=0o600)
-    SESSIONS.write_text(json.dumps(sessions))
+    tmp = SESSIONS.with_suffix(".tmp")
+    tmp.touch(mode=0o600)
+    tmp.write_text(json.dumps(sessions))
+    tmp.replace(SESSIONS)
 
 def save():
     tmp = DATA.with_suffix(".tmp")

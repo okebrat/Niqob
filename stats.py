@@ -90,8 +90,10 @@ def collect(domains):
             for day, value in s["ips"].items():
                 if day < today and isinstance(value, list):
                     s["ips"][day] = len(value)      # o'tgan kunlar: faqat soni qoladi
-        FILE.touch(mode=0o600)
-        FILE.write_text(json.dumps({n: {k: v for k, v in s.items() if k != "_seen"} for n, s in data.items()}))
+        tmp = FILE.with_suffix(".tmp")      # yozish paytida to'xtab qolsa, eski fayl buzilmaydi
+        tmp.touch(mode=0o600)
+        tmp.write_text(json.dumps({n: {k: v for k, v in s.items() if k != "_seen"} for n, s in data.items()}))
+        tmp.replace(FILE)
 
 def summary(name):
     """Bugungi so'rovlar va oxirgi 24 soat (soatlab)."""
