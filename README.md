@@ -167,7 +167,7 @@ Behind Cloudflare, enable Cloudflare mode. Without it every visitor has a Cloudf
 
 At the bottom of the panel, `Check for updates` compares the installed version with GitHub. If there is a newer one, you see what has changed in the panel language, and the `Update panel` button pulls it and runs `update.sh`; nothing is updated until you press it. The progress is shown in percent. The sites keep working meanwhile; only domains with WAF may return error 502 for a few seconds, and only if the bot rules have changed. If the new version does not start, the previous one is put back automatically. On an installation made before this button existed, run the command above once. If an update fails, see `/opt/niqob/update.log` and run the command over SSH.
 
-The version is shown at the bottom of the panel. `1.0.1` is a fix, `1.1.0` adds features, `2.0.0` is a big change. Each version has a [tag](https://github.com/okebrat/Niqob/tags). A documentation-only change keeps the number, so the panel does not offer it.
+The version is shown at the bottom of the panel. `1.0.1` is a fix, `1.1.0` adds features, `2.0.0` is a big change. A documentation-only change keeps the number, so the panel does not offer it.
 
 There is no automatic migration from the earlier Nginx version: install on a clean server and add the domains again.
 
