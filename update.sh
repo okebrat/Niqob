@@ -6,7 +6,8 @@ set -e
 SRC="$(cd "$(dirname "$0")" && pwd)"
 bash "$SRC/rename.sh"
 APP=/opt/niqob
-CODE=(app.py stats.py index.html login.html get-anubis.py install-anubis.sh update-bots.py changes.json)
+# Any change in these files needs a new number in VERSION: panels with the same number do not offer the update
+CODE=(app.py stats.py index.html login.html get-anubis.py install-anubis.sh update-bots.py changes.json VERSION)
 
 # 1: download (written by the panel), 2: install and restart, 3: bot rules. The panel shows it as a progress bar
 step() { echo "$1" > "$APP/update.step"; }

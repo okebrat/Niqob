@@ -962,6 +962,7 @@ def monitor_loop():
 
 REPO_API = "https://api.github.com/repos/okebrat/Niqob/commits/main"
 CHANGES = "https://api.github.com/repos/okebrat/Niqob/contents/changes.json?ref={}"      # {}: commit, shuning uchun eskirib qolmaydi
+NUMBER = "https://api.github.com/repos/okebrat/Niqob/contents/VERSION?ref={}"
 LANGS = ("uz", "en", "ru", "kk", "uk", "be")
 
 def version():
@@ -975,6 +976,26 @@ def version_date():
     try:
         return (BASE / "date").read_text().strip()[:10]
     except OSError:
+        return ""
+
+def number(text):
+    """"1.2.3" ko'rinishidagi versiya raqami; boshqa narsa bo'lsa bo'sh."""
+    return text.strip() if re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", text.strip(), re.A) else ""
+
+def version_number():
+    try:
+        return number((BASE / "VERSION").read_text())
+    except (OSError, ValueError):
+        return ""
+
+def latest_number(latest):
+    """GitHub'dagi versiya raqami. Olinmasa bo'sh: yangilashga xalaqit bermaydi."""
+    try:
+        req = urllib.request.Request(NUMBER.format(latest), headers={"User-Agent": "niqob", "Accept": "application/vnd.github.raw+json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return number(r.read(100).decode())
+    except Exception as e:
+        print("VERSION:", e, file=sys.stderr)
         return ""
 
 def news(latest):
@@ -1003,9 +1024,12 @@ def check_update():
         raise ValueError("GitHub bilan bog'lanib bo'lmadi")
     if not re.fullmatch(r"[0-9a-f]{40}", latest):
         raise ValueError("GitHub bilan bog'lanib bo'lmadi")
-    current = version()
+    current, have = version(), version_number()
     new = current != latest
-    return {"current": current[:7], "latest": latest[:7], "new": new, "can": bool(source_dir()), "news": news(latest) if new else []}
+    to = latest_number(latest) if new else have
+    if have and have == to:             # raqam o'zgarmagan: faqat hujjatlar yangilangan, o'rnatiladigan narsa yo'q
+        new = False
+    return {"current": current[:7], "latest": latest[:7], "from": have, "to": to, "new": new, "can": bool(source_dir()), "news": news(latest) if new else []}
 
 # Alohida transient unit'da ishlaydi: update.sh panelni qayta ishga tushirganda u to'xtab qolmaydi.
 # git pull repo egasi nomidan bajariladi, aks holda .git ichida root'ga tegishli fayllar qoladi.
@@ -1443,7 +1467,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/load":
             self.send(200, sysinfo())
         elif self.path == "/api/version":
-            self.send(200, {"current": version()[:7], "date": version_date()})
+            self.send(200, {"current": version()[:7], "version": version_number(), "date": version_date()})
         elif self.path == "/api/update-check":
             try:
                 self.send(200, check_update())

@@ -17,7 +17,7 @@ fi
 bash "$SRC/rename.sh"
 apt-get update && apt-get install -y caddy python3 openssl
 install -d -m 700 /opt/niqob
-install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py,changes.json} /opt/niqob/
+install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py,changes.json,VERSION} /opt/niqob/
 git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD > /opt/niqob/commit 2>/dev/null || rm -f /opt/niqob/commit
 echo "$SRC" > /opt/niqob/src           # for the update button
 git -c safe.directory="$SRC" -C "$SRC" log -1 --format=%cd --date=format:%d.%m.%Y > /opt/niqob/date 2>/dev/null || rm -f /opt/niqob/date
