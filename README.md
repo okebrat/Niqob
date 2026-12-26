@@ -72,9 +72,8 @@ While you type the domain, the panel shows whether its DNS points to this server
 - **Reapply settings:** writes the domain's Caddy config again and reloads Caddy. If the domain has no certificate yet, Caddy tries again at once.
 - **SSL, Cloudflare, WAF:** switch each on or off per domain. WAF needs SSL.
 - **www redirect:** off, www → domain or domain → www.
-- **Domain redirect:** sends everyone who opens this domain to a new one and keeps the page address: `old.com/page?x=1` → `new.com/page?x=1` (301). The panel first checks that the new domain opens and does not send visitors back to the old one. The site settings are kept, so it can be turned off at any time; browsers remember the redirect for up to an hour. While it is on, WAF, monitoring and the keyword do nothing. The www name goes to the new domain too if `www redirect` is on. A domain that has no site can be added right away as a redirect: turn on `Redirect to another domain` in the form, no origin IP is needed.
+- **Domain redirect:** sends everyone who opens this domain to a new one and keeps the page address: `old.com/page?x=1` → `new.com/page?x=1` (301). The panel first checks that the new domain opens and does not send visitors back to the old one. The site settings are kept, so it can be turned off at any time; browsers remember the redirect for up to an hour. While it is on, WAF and monitoring do nothing. The www name goes to the new domain too if `www redirect` is on. A domain that has no site can be added right away as a redirect: turn on `Redirect to another domain` in the form, no origin IP is needed.
 - **HTTP/3:** on by default, needs SSL. Turn it off if providers limit HTTP/3 (UDP) and the site opens slowly or not at all. The panel then answers `Alt-Svc: clear`: browsers stop using HTTP/3, forget that it was offered, and the site works over HTTP/2. The server itself still accepts HTTP/3, so a direct test may show it. For a domain behind Cloudflare turn HTTP/3 off in Cloudflare.
-- **Keyword:** a word that monitoring looks for on the home page (see Monitoring).
 - **Delete:** removes the config, statistics, logs and uploaded certificate. **First point the DNS A record back to the site server**, otherwise the site stops opening.
 
 ## Move a site to a new domain
@@ -122,7 +121,7 @@ If the DNS is pointed late, nothing needs to be done: the panel looks at the DNS
 ## Monitoring
 Per domain: on/off and interval from 10 seconds to 1 hour (default 30 seconds). The panel asks the origin directly, not through the proxy.
 
-**Keyword** (optional, button on the domain row): monitoring also reads the home page and looks for this word. This catches a site that answers `200` but shows an error instead of its pages. The panel suggests a word from the page title and saves only a word that is on the page now. Letter case and the style of quotes, apostrophes and dashes do not matter. Reading stops as soon as the word is found, so a word from the title costs little traffic.
+A site can answer `200` and still be broken. So monitoring also looks at the home page and reports a blank page, a known error shown instead of the site (`MySQL error`, `Fatal error:`, `Error establishing a database connection` and others) or the server's default page (`Welcome to nginx`). There is nothing to set up. Errors are looked for only on very short pages, so an article about a "fatal error" causes no alarm. An error the panel does not know stays unnoticed. Reading stops as soon as the page turns out to be a normal one, so little traffic is used.
 
 ## Telegram alerts
 1. Create a bot with @BotFather and send it /start.
@@ -131,7 +130,7 @@ Per domain: on/off and interval from 10 seconds to 1 hour (default 30 seconds). 
 The token is stored on the server in `/opt/niqob/telegram.json` (root only) and is never sent back to the browser. `TG_TOKEN` and `TG_CHAT` in `/etc/niqob.env` also work; settings saved in the panel take priority. Never share or commit the token.
 
 You get a message:
-- when a monitored site fails twice in a row (no answer, error 5xx or the keyword is missing), and when it recovers;
+- when a monitored site fails twice in a row (no answer, error 5xx, or an error or blank page instead of the site), and when it recovers;
 - daily, when your own certificate has under 14 days left;
 - daily, when an automatic certificate is not renewed in time (15 days left for a 90-day certificate), or when the domain points to this server but has had no valid certificate for an hour.
 

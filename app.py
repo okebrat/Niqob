@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Domen proxy panel: Caddy reverse proxy (avtomatik SSL). Faqat standart kutubxona."""
-import base64, hashlib, hmac, html, http.client, ipaddress, json, os, re, secrets, shutil, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request, zlib
+import base64, hashlib, hmac, html, http.client, ipaddress, json, os, re, secrets, shutil, socket, ssl, subprocess, sys, tempfile, textwrap, threading, time, urllib.parse, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,6 +44,8 @@ fails = {}       # parol taxmin qilishga qarshi: ip -> [urinishlar, blok tugash 
 alerts = {}      # domen -> {"fails": n, "down": bool}
 monitor = {}
 domains = json.loads(DATA.read_text()) if DATA.exists() else {}
+for d in domains.values():
+    d.pop("word", None)          # eski "kalit so'z": endi monitoring xatoni o'zi topadi
 
 SESSIONS = DATA.parent / "sessions.json"     # faqat tokenlarning xeshi saqlanadi
 
@@ -138,7 +140,7 @@ def tg_save(body):
         raise ValueError("Xabar yuborilmadi. Token va chat ID ni tekshiring")
     tg_write(cfg)
 
-def track(name, state, word=""):
+def track(name, state):
     s = alerts.setdefault(name, {"fails": 0, "down": False})
     if state["online"]:
         s["fails"] = 0
@@ -148,8 +150,14 @@ def track(name, state, word=""):
         s["fails"] += 1
         if s["fails"] < 2 or s["down"]:             # bitta tasodifiy xato uchun xabar yo'q
             return
-        if state.get("word") is False:
-            s["down"] = notify(L(f"🔴 Niqob: {name}: bosh sahifada «{word}» topilmadi", f"🔴 Niqob: {name}: “{word}” is missing on the home page", f"🔴 Niqob: {name}: на главной странице нет «{word}»", f"🔴 Niqob: {name}: басты бетте «{word}» табылмады", f"🔴 Niqob: {name}: на головній сторінці немає «{word}»", f"🔴 Niqob: {name}: на галоўнай старонцы няма «{word}»"))
+        if "page" in state:
+            what = state["page"] or L("bo'sh sahifa", "blank page", "пустая страница", "бос бет", "порожня сторінка", "пустая старонка")
+            s["down"] = notify(L(f"🔴 Niqob: {name} ochiladi, lekin sayt o'rnida xato turibdi: {what}",
+                                 f"🔴 Niqob: {name} opens, but shows an error instead of the site: {what}",
+                                 f"🔴 Niqob: {name} открывается, но вместо сайта ошибка: {what}",
+                                 f"🔴 Niqob: {name} ашылады, бірақ сайттың орнында қате тұр: {what}",
+                                 f"🔴 Niqob: {name} відкривається, але замість сайту помилка: {what}",
+                                 f"🔴 Niqob: {name} адкрываецца, але замест сайта памылка: {what}"))
         else:
             s["down"] = notify(L(f"🔴 Niqob: {name} javob bermayapti", f"🔴 Niqob: {name} is not responding", f"🔴 Niqob: {name} не отвечает", f"🔴 Niqob: {name} жауап бермей тұр", f"🔴 Niqob: {name} не відповідає", f"🔴 Niqob: {name} не адказвае"))
 
@@ -774,78 +782,58 @@ def as_proxy(d, host):
     """Caddy qo'shadigan headerlar: ularsiz ba'zi saytlar HTTPS'ga cheksiz yo'naltiradi va tekshiruv yolg'on signal beradi."""
     return {"Host": host, "X-Forwarded-Host": host, "X-Forwarded-Proto": "https" if d["ssl"] else "http"}
 
-# telefon klaviaturasi ' o'rniga ’ yozadi, saytda esa ʻ yoki ` bo'lishi mumkin: hammasi bir xil hisoblanadi
-SAME = str.maketrans({**dict.fromkeys("‘’‛ʻʼʹ`´′", "'"), **dict.fromkeys("“”„«»″", '"'), **dict.fromkeys("‐‑‒–—−", "-")})
+# Sayt "200" javob beradi-yu, ichida xato turadi. SHORT dan uzun sahifada qidirilmaydi: maqoladagi "Fatal error" signal bermasin
+SHORT = 3000
+ERRORS = re.compile(r"mysqli? (?:fatal )?error|error establishing a database connection|database (?:connection )?error|"
+                    r"(?:can't|could not|cannot|failed to|unable to) connect to (?:the |local )?(?:database|mysql)|sqlstate\[|"
+                    r"access denied for user|too many connections|server has gone away|"
+                    r"(?:fatal|parse) error ?:|uncaught \w*(?:exception|error)|allowed memory size of|maximum execution time of|"
+                    r"account (?:has been |is )?suspended|bandwidth limit exceeded|internal server error|bad gateway|gateway time-?out|"
+                    r"ошибка (?:подключения|соединения|при подключении) (?:к|с) баз|помилка (?:підключення|з'єднання)", re.I)
+# server endi o'rnatilgandagi standart sahifalar: sayt fayllari yoki sozlamasi yo'qolgan
+STUBS = re.compile(r"welcome to (?:nginx|openresty)|apache2 \w+ default page|test page for the|http server test page|"
+                   r"it works!|caddy works|iis windows|default web site page|site is created successfully", re.I)
+PLAIN = r"/?(?:!doctype|html|head|body|title|meta|br|p|div|center)\b"      # bo'sh sahifada ham bo'ladigan teglar
 
-def flat(text):
-    """Solishtirish uchun: HTML belgilari ochilgan, bo'shliq, tirnoq va tirelar bir xil, kichik harfda."""
-    return " ".join(html.unescape(text).translate(SAME).split()).casefold()
+def visible(page):
+    """Ekranda ko'rinadigan matn (sahifa oxirigacha o'qilmagan bo'lishi mumkin)."""
+    page = re.sub(r"<!--.*?(?:-->|$)|<(script|style|title)\b.*?(?:</\1\s*>|$)|<[^>]*(?:>|$)", " ", page, flags=re.S | re.I)
+    return " ".join(html.unescape(page).split())
+
+def usual(page):
+    """Sahifa yetarlicha uzun: xato sahifasi emas, davomini o'qish shart emas."""
+    return len(page) > 65536 or len(visible(page)) >= SHORT
+
+def brief(text):
+    return textwrap.shorten(text, 90, placeholder=" …") if len(text.split(" ", 1)[0]) < 80 else text[:80]
+
+def page_error(page):
+    """Sayt o'rnida turgan xato matni; bo'sh sahifa: "", hammasi joyida: None."""
+    m = re.search(r"<title[^>]*>([^<]*)</title", page, re.I)
+    title, text = " ".join(html.unescape(m[1]).split()) if m else "", visible(page)
+    if STUBS.match(title) or STUBS.match(text) and len(text) < SHORT:
+        return brief(title or text)
+    if not text:
+        return None if re.search(rf"<(?!{PLAIN})[a-z!/]|http-equiv=.?refresh", re.sub(r"<!--.*?(?:-->|$)", "", page, flags=re.S), re.I) else ""
+    m = None if usual(page) else ERRORS.search(f"{title} {text}")
+    return brief(f"{title} {text}"[m.start():]) if m else None
 
 def check(name, d):
-    word, start = d.get("word"), time.time()
     state = {"online": False, "ms": None}
     try:
-        if word:
-            has = lambda text: flat(word) in flat(text)
-            code, ms, text, _ = home(name, d, has)
-            state = {"online": code < 500, "ms": ms}
-            if code < 500 and not has(text):
-                state.update(online=False, word=False)
-        else:
-            host = main_host(name, d)
-            c = connect(d, host)
-            c.request("HEAD", "/", headers=as_proxy(d, host))
-            code = c.getresponse().status
-            c.close()
-            state = {"online": code < 500, "ms": int((time.time() - start) * 1000)}
+        code, ms, text, _ = home(name, d, usual)
+        state = {"online": code < 500, "ms": ms}
+        wrong = page_error(text) if code == 200 else None
+        if wrong is not None:
+            state.update(online=False, page=wrong)
     except Exception:
         pass
     now = domains.get(name)
-    if not now or now.get("word") != word or now.get("to"):    # tekshiruv paytida domen o'chirilgan yoki sozlama o'zgargan
+    if not now or now.get("to"):                # tekshiruv paytida domen o'chirilgan yoki yo'naltirilgan
         return
     monitor[name] = state
     if now.get("mon", True):
-        track(name, state, word)
-
-def set_word(body):
-    """Monitoring uchun so'z. Hozir sahifada bo'lmagan so'z saqlanmaydi: aks holda darrov yolg'on signal beradi."""
-    name, word = body.get("domain"), " ".join(str(body.get("word") or "").split())[:100]
-    if name not in domains:
-        raise ValueError("Domen topilmadi")
-    if word:
-        if len(word) < 3:
-            raise ValueError("So'z juda qisqa")
-        has = lambda text: flat(word) in flat(text)
-        try:
-            text = home(name, domains[name], has)[2]
-        except Exception:
-            raise ValueError("Sayt javob bermadi, so'zni tekshirib bo'lmadi")
-        if not has(text):
-            raise ValueError(f"Sahifada «{word}» topilmadi. Boshqa so'z yozing")
-    with lock:
-        if name not in domains:
-            raise ValueError("Domen topilmadi")
-        d = {k: v for k, v in domains[name].items() if k != "word"}
-        if word:
-            d["word"] = word
-        domains[name] = d
-        monitor.pop(name, None)
-        alerts.pop(name, None)
-        save()
-    if watched(d):
-        threading.Thread(target=check, args=(name, d), daemon=True).start()
-
-def suggest_word(name):
-    """Sahifa sarlavhasidan taklif: iloji bo'lsa sayt nomi."""
-    try:
-        text = home(name, domains[name], lambda t: "</title" in t.lower())[2]
-    except Exception:
-        return ""
-    m = re.search(r"<title[^>]*>(.*?)</title", text, re.S | re.I)
-    title = " ".join(html.unescape(m[1]).split()) if m else ""
-    parts = [p for p in re.split(r"\s+[-–—|·•»:]+\s+|\s*[|»]\s*", title) if len(p) >= 4]
-    site = name.split(".")[-2]
-    return next((p for p in parts if site in re.sub(r"[\W_]", "", p.casefold())), min(parts, key=len, default=title))[:100]
+        track(name, state)
 
 def monitor_loop():
     last = {}
@@ -1159,9 +1147,6 @@ def clean(name, d):
            "added": d["added"] if re.fullmatch(r"\d\d\.\d\d\.\d{4}, \d\d:\d\d", str(d.get("added"))) else datetime.now().strftime("%d.%m.%Y, %H:%M")}
     interval = d.get("interval", 30)
     out["interval"] = interval if type(interval) is int and 10 <= interval <= 86400 else 30
-    word = " ".join(str(d.get("word") or "").split())[:100]
-    if word:
-        out["word"] = word
     if to:
         out["to"] = to
     return out
@@ -1316,11 +1301,6 @@ class Handler(BaseHTTPRequestHandler):
             if name not in domains:
                 return self.send(404, {"error": "Topilmadi"})
             self.send(200, stats.detail(name))
-        elif self.path.startswith("/api/word?"):
-            name = urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("domain", [""])[0]
-            if name not in domains:
-                return self.send(404, {"error": "Topilmadi"})
-            self.send(200, {"word": suggest_word(name)})
         elif self.path.startswith("/api/backup?"):
             until, blob = backups.get(urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("id", [""])[0], (0, b""))
             if until < time.time():
@@ -1376,9 +1356,6 @@ class Handler(BaseHTTPRequestHandler):
                 if not DRY:
                     with lock:
                         start_update()
-                return self.send(200, {"ok": True})
-            if self.path == "/api/word":
-                set_word(body)
                 return self.send(200, {"ok": True})
             if self.path == "/api/redirect":
                 set_redirect(body)
