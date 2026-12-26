@@ -685,6 +685,10 @@ def set_redirect(body):
             d["to"] = to
         elif not d["ip"]:                        # faqat yo'naltirish uchun qo'shilgan domen
             raise ValueError('Avval "IP / port" tugmasida sayt turgan serverning IP manzilini yozing')
+        else:
+            d.pop("www_no", None)
+            if d.pop("www_auto", False):         # www ni panel o'zi qo'shgan edi: avvalgi holat qaytadi
+                d["www"] = d["www_main"] = False
         try:
             apply(name, d)
         except Exception:
@@ -694,8 +698,49 @@ def set_redirect(body):
         monitor.pop(name, None)
         alerts.pop(name, None)
         save()
+    www_failed.discard(name)
     if watched(d):
         threading.Thread(target=check, args=(name, d), daemon=True).start()
+    threading.Thread(target=www_pass, daemon=True).start()
+
+www_failed = set()        # Caddy www bilan qabul qilmagan domenlar: har safar qayta urinilmaydi
+
+def www_missing(name, d):
+    """Domen boshqa domenga yo'naltirilgan, www DNS'i ham shu serverda, lekin panelda www yoqilmagan: www havolalar ochilmaydi."""
+    www = f"www.{name}"
+    if not d.get("to") or d["paused"] or d.get("www") or d.get("www_no") or name.startswith("www.") or www in domains or name in www_failed:
+        return False
+    dns = dns_check(www)
+    # Cloudflare haqiqiy manzilni ko'rsatmaydi: domenning o'zi ham o'sha yerda bo'lsa, www ham shu serverniki
+    return (dns["ok"] or dns["cloudflare"] and dns_check(name)["cloudflare"]) and (not d["ssl"] or covers(name, www))
+
+def www_pass():
+    """Shunday domenlarga www ni o'zi qo'shadi. DNS keyinroq to'g'rilansa ham, keyingi safar payqaydi."""
+    for name in list(domains):
+        try:
+            d = domains[name]
+            if not www_missing(name, d):
+                continue
+            with lock:
+                if domains.get(name) != d or f"www.{name}" in domains:       # shu orada o'zgardi
+                    continue
+                new = {**d, "www": True, "www_main": False, "www_auto": True}
+                try:
+                    apply(name, new)
+                except Exception:
+                    www_failed.add(name)
+                    write_conf(name, render(name, d))
+                    raise
+                domains[name] = new
+                save()
+        except Exception as e:
+            print("www:", name, e, file=sys.stderr)
+
+def www_loop():
+    while True:
+        if not DRY:
+            www_pass()
+        time.sleep(300)
 
 def watched(d):
     """Monitoring yoqilganmi. Yo'naltirilgan domenda tekshiradigan sayt yo'q."""
@@ -1129,6 +1174,7 @@ def add(body):
     save()
     if watched(d):
         threading.Thread(target=check, args=(name, d)).start()
+    threading.Thread(target=www_pass, daemon=True).start()
 
 def action(body):
     name, act = body.get("domain"), body.get("action")
@@ -1202,6 +1248,10 @@ def action(body):
             if mode and f"www.{name}" in domains:
                 raise ValueError(f"Avval alohida qo'shilgan www.{name} qatorini o'chiring")
             d["www"], d["www_main"] = bool(mode), mode == "to"
+            d.pop("www_auto", None)
+            d.pop("www_no", None)
+            if not mode and d.get("to"):
+                d["www_no"] = True               # yo'naltirilgan domenda o'zi o'chirdi: panel qayta yoqmaydi
             monitor.pop(name, None)
         if act == "cf":
             if not d.get("cf"):
@@ -1290,6 +1340,10 @@ def clean(name, d):
     out["interval"] = interval if type(interval) is int and 10 <= interval <= 86400 else 30
     if to:
         out["to"] = to
+    if to and www and d.get("www_auto") is True:
+        out["www_auto"] = True
+    if to and not www and d.get("www_no") is True:
+        out["www_no"] = True
     return out
 
 def restore(body):
@@ -1561,4 +1615,5 @@ if __name__ == "__main__":
     threading.Thread(target=expiry_loop, daemon=True).start()
     threading.Thread(target=stats_loop, daemon=True).start()
     threading.Thread(target=cert_loop, daemon=True).start()
+    threading.Thread(target=www_loop, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", int(os.getenv("PANEL_PORT", 8088))), Handler).serve_forever()
