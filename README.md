@@ -94,6 +94,8 @@ If the domain is proxied by Cloudflare (orange cloud), turn on `Behind Cloudflar
 Then `X-Real-IP` and `X-Forwarded-For` carry the real visitor IP, trusted only for requests coming from official Cloudflare ranges (refreshed daily).
 Turn **SSL on** for the domain in the panel (or upload your own certificate, e.g. a Cloudflare Origin certificate), then in Cloudflare set SSL/TLS mode to **Full (strict)**; "Flexible" causes a redirect loop. Your site must read `X-Real-IP` to use it.
 
+A domain redirected to another domain works behind Cloudflare too, with the same SSL settings. Its `Cloudflare` button is off because such requests never reach your site, so there is no visitor IP to pass on.
+
 ## Hide the origin IP
 - On the origin, allow the web port only from the panel server IP (firewall).
   **Careful:** this also cuts off every other site on that server that does not go through the panel. With UFW, enabling it closes all other ports too, so allow SSH and anything else you need first. If the origin hosts such sites, skip the UFW rules.

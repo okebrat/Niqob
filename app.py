@@ -322,9 +322,10 @@ ssl_wait = {}             # avtomatik sertifikati yo'q domen -> {"since", "next"
 ssl_told = {}             # domen -> oxirgi ogohlantirish vaqti
 
 def points_here(host, d):
-    """DNS shu serverga qaraganmi. Cloudflare rejimida haqiqiy manzil ko'rinmaydi, Cloudflare'ning o'zi ham hisob."""
+    """DNS shu serverga qaraganmi. Cloudflare rejimida haqiqiy manzil ko'rinmaydi, Cloudflare'ning o'zi ham hisob.
+    Boshqa domenga yo'naltirilgan domenda bu rejim yo'q, unda ham Cloudflare yetarli."""
     dns = dns_check(host)
-    return bool(dns["ok"] or dns["cloudflare"] and d.get("cf"))
+    return bool(dns["ok"] or dns["cloudflare"] and (d.get("cf") or d.get("to")))
 
 def ssl_watch(name, d, until, life):
     """Avtomatik SSL yangilanmasa yoki olinmasa, kuniga ko'pi bilan bir marta ogohlantiradi.
@@ -369,7 +370,8 @@ def ssl_watch(name, d, until, life):
                  f"⚠️ Niqob: {name}: SSL сертификаты алынбады, сайт HTTPS арқылы ашылмайды. ",
                  f"⚠️ Niqob: {name}: SSL-сертифікат не отримано, сайт не відкривається через HTTPS. ",
                  f"⚠️ Niqob: {name}: SSL-сертыфікат не атрыманы, сайт не адкрываецца праз HTTPS. ")
-        v6 = [] if d.get("cf") else other_ipv6(main_host(name, d))
+        behind = dns_check(main_host(name, d))["cloudflare"]
+        v6 = [] if behind or d.get("cf") else other_ipv6(main_host(name, d))
         if v6:
             text += L(f"AAAA (IPv6) yozuvi boshqa serverga qaragan ({v6[0]}), uni o'chiring",
                       f"The AAAA (IPv6) record points to another server ({v6[0]}), delete it",
@@ -378,6 +380,13 @@ def ssl_watch(name, d, until, life):
                       f"Запис AAAA (IPv6) вказує на інший сервер ({v6[0]}), видаліть його",
                       f"Запіс AAAA (IPv6) паказвае на іншы сервер ({v6[0]}), выдаліце яго")
         else:
+            if behind:                      # haqiqiy manzilni faqat Cloudflare biladi
+                text += L("Cloudflare'dagi A yozuvi shu serverga qaraganini tekshiring. ",
+                          "Check that the A record in Cloudflare points to this server. ",
+                          "Проверьте, что запись A в Cloudflare указывает на этот сервер. ",
+                          "Cloudflare-дегі A жазбасы осы серверге бағытталғанын тексеріңіз. ",
+                          "Перевірте, що запис A у Cloudflare вказує на цей сервер. ",
+                          "Праверце, што запіс A у Cloudflare паказвае на гэты сервер. ")
             text += L("Sababi serverda: journalctl -u caddy", "The reason is on the server: journalctl -u caddy",
                       "Причина на сервере: journalctl -u caddy", "Себебі серверде: journalctl -u caddy",
                       "Причина на сервері: journalctl -u caddy", "Прычына на серверы: journalctl -u caddy")
