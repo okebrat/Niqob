@@ -72,6 +72,7 @@ While you type the domain, the panel shows whether its DNS points to this server
 - **Reapply settings:** writes the domain's Caddy config again and reloads Caddy.
 - **SSL, CF, WAF:** switch each on or off per domain. WAF needs SSL.
 - **www redirect:** off, www → domain or domain → www.
+- **Keyword:** a word that monitoring looks for on the home page (see Monitoring).
 - **Delete:** removes the config, statistics, logs and uploaded certificate. **First point the DNS A record back to the site server**, otherwise the site stops opening.
 
 ## Server load
@@ -110,7 +111,9 @@ If the DNS is pointed late, Caddy keeps retrying for up to 30 days with growing 
 **Own certificate:** when adding a domain, or later with the `Certificate` button, give the certificate, the CA chain (optional if the certificate file is already a full chain) and an unencrypted private key. Choose files or paste the PEM text; pasted text wins. Renew it manually. You can switch back to automatic SSL at any time.
 
 ## Monitoring
-Per domain: on/off and interval from 10 seconds to 1 hour (default 30 seconds).
+Per domain: on/off and interval from 10 seconds to 1 hour (default 30 seconds). The panel asks the origin directly, not through the proxy.
+
+**Keyword** (optional, button on the domain row): monitoring also reads the home page and looks for this word. This catches a site that answers `200` but shows an error instead of its pages. The panel suggests a word from the page title and saves only a word that is on the page now. Reading stops as soon as the word is found, so a word from the title costs little traffic.
 
 ## Telegram alerts
 1. Create a bot with @BotFather and send it /start.
@@ -118,7 +121,11 @@ Per domain: on/off and interval from 10 seconds to 1 hour (default 30 seconds).
 
 The token is stored on the server in `/opt/niqob/telegram.json` (root only) and is never sent back to the browser. `TG_TOKEN` and `TG_CHAT` in `/etc/niqob.env` also work; settings saved in the panel take priority. Never share or commit the token.
 
-You get alerts when a monitored site fails twice in a row and when it recovers, and daily when your own certificate has under 14 days left.
+You get a message:
+- when a monitored site fails twice in a row (no answer, error 5xx or the keyword is missing), and when it recovers;
+- daily, when your own certificate has under 14 days left;
+- daily, when an automatic certificate is not renewed in time (15 days left for a 90-day certificate), or when the domain points to this server but has had no valid certificate for an hour.
+
 If the server is behind NAT, add `SERVER_IP=...` for the DNS check.
 
 ## Anubis (bot protection)
@@ -140,12 +147,22 @@ Behind Cloudflare, enable Cloudflare mode, otherwise the bot IP checks see Cloud
 ## Update
 `cd ~/Niqob && git pull && bash update.sh`
 
-At the bottom of the panel, `Check for updates` compares the installed version with GitHub. If there is a newer one, the `Update panel` button pulls it and runs `update.sh`; nothing is updated until you press it. The sites keep working meanwhile; only domains with WAF may return error 502 for a few seconds, and only if the bot rules have changed. If the new version does not start, the previous one is put back automatically. A documentation-only change also counts as newer. On an installation made before this button existed, run the command above once. If an update fails, see `/opt/niqob/update.log` and run the command over SSH.
+At the bottom of the panel, `Check for updates` compares the installed version with GitHub. If there is a newer one, you see what has changed in the panel language, and the `Update panel` button pulls it and runs `update.sh`; nothing is updated until you press it. The sites keep working meanwhile; only domains with WAF may return error 502 for a few seconds, and only if the bot rules have changed. If the new version does not start, the previous one is put back automatically. A documentation-only change also counts as newer. On an installation made before this button existed, run the command above once. If an update fails, see `/opt/niqob/update.log` and run the command over SSH.
 
 There is no automatic migration from the earlier Nginx version: install on a clean server and add the domains again.
 
 ## Move to another server / backup
-On the **old** server:
+**In the panel** (`Backup` at the bottom):
+1. In the old panel press `Download`. The file holds the domains with their settings, your own certificates with private keys, and the Telegram settings. It is encrypted (AES-256) with the panel password. Statistics and the password itself are not included.
+2. On the new, clean server install the panel with any password (see Install; answer `y` to Anubis if you used WAF).
+3. In the new panel open `Backup`, choose the file, type the password of the **old** panel and press `Restore`.
+4. Point the DNS A records to the new server. Keep the old server running until the sites open through the new one.
+
+Domains that are already in the panel are not touched, so the same file also brings back a domain deleted by mistake. If Anubis is not installed, domains are added with WAF off. Automatic certificates are issued again after the DNS switch, so HTTPS may fail for a short time; `sudo systemctl restart caddy` requests them at once.
+
+The file cannot be opened without the password the panel had when the file was made.
+
+**Over SSH** (this archive is **not** encrypted and also holds the panel password). On the **old** server:
 
 ```
 cd ~/Niqob && git pull && sudo bash migrate.sh export

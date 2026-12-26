@@ -33,7 +33,7 @@ apt-get update
 apt-get install -y -o Dpkg::Options::=--force-confold caddy
 dpkg --compare-versions "$(dpkg-query -W -f='${Version}' caddy)" ge 2.10 || { echo "Caddy 2.10+ was not installed"; exit 1; }
 
-install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/niqob/
+install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py,changes.json} /opt/niqob/
 git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD > /opt/niqob/commit 2>/dev/null || rm -f /opt/niqob/commit
 echo "$SRC" > /opt/niqob/src           # for the update button
 git -c safe.directory="$SRC" -C "$SRC" log -1 --format=%cd --date=format:%d.%m.%Y > /opt/niqob/date 2>/dev/null || rm -f /opt/niqob/date

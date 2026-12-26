@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Domen proxy panel: Caddy reverse proxy (avtomatik SSL). Faqat standart kutubxona."""
-import hashlib, hmac, http.client, ipaddress, json, os, re, secrets, shutil, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
+import base64, hashlib, hmac, html, http.client, ipaddress, json, os, re, secrets, shutil, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request, zlib
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,7 +30,7 @@ def L(uz, en, ru, kk, uk, be):
     return {"uz": uz, "ru": ru, "kk": kk, "uk": uk, "be": be}.get(lang, en)
 
 def set_lang(lang):
-    if lang in ("uz", "en", "ru", "kk", "uk", "be"):
+    if lang in LANGS:
         LANG_FILE.write_text(lang)
 lock = threading.Lock()
 anubis_lock = threading.Lock()
@@ -107,6 +107,9 @@ def tg_write(cfg):
     tmp.write_text(json.dumps(cfg))
     tmp.replace(TG_FILE)
 
+TOKEN_RE = re.compile(r"\d{5,20}:[A-Za-z0-9_-]{30,80}")
+CHAT_RE = re.compile(r"-?\d{1,20}|@[A-Za-z0-9_]{4,32}")
+
 def tg_save(body):
     """Panel orqali sozlash. Sinov xabari ketsagina saqlanadi."""
     if body.get("remove"):
@@ -114,7 +117,7 @@ def tg_save(body):
     old = tg_load()
     token = str(body.get("token") or "").strip() or old["token"]
     chat = str(body.get("chat") or "").strip()
-    if not re.fullmatch(r"\d{5,20}:[A-Za-z0-9_-]{30,80}", token):
+    if not TOKEN_RE.fullmatch(token):
         raise ValueError("Bot tokeni noto'g'ri")
     if not chat and token == old["token"]:
         chat = old["chat"]
@@ -127,22 +130,26 @@ def tg_save(body):
         if not chats:
             raise ValueError("Chat topilmadi. Avval botingizga /start yuboring")
         chat = str(chats[-1]["id"])
-    if not re.fullmatch(r"-?\d{1,20}|@[A-Za-z0-9_]{4,32}", chat):
+    if not CHAT_RE.fullmatch(chat):
         raise ValueError("Chat ID noto'g'ri")
     cfg = {"token": token, "chat": chat}
     if not notify(L("Niqob: Proxy panel — test xabari", "Niqob: Proxy panel — test message", "Niqob: Proxy panel — тестовое сообщение", "Niqob: Proxy panel — сынақ хабарламасы", "Niqob: Proxy panel — тестове повідомлення", "Niqob: Proxy panel — тэставае паведамленне"), cfg):
         raise ValueError("Xabar yuborilmadi. Token va chat ID ni tekshiring")
     tg_write(cfg)
 
-def track(name, online):
+def track(name, state, word=""):
     s = alerts.setdefault(name, {"fails": 0, "down": False})
-    if online:
+    if state["online"]:
         s["fails"] = 0
         if s["down"] and notify(L(f"✅ Niqob: {name} yana ishlayapti", f"✅ Niqob: {name} is back online", f"✅ Niqob: {name} снова работает", f"✅ Niqob: {name} қайта жұмыс істеп тұр", f"✅ Niqob: {name} знову працює", f"✅ Niqob: {name} зноў працуе")):
             s["down"] = False
     else:
         s["fails"] += 1
-        if s["fails"] >= 2 and not s["down"]:       # bitta tasodifiy xato uchun xabar yo'q
+        if s["fails"] < 2 or s["down"]:             # bitta tasodifiy xato uchun xabar yo'q
+            return
+        if state.get("word") is False:
+            s["down"] = notify(L(f"🔴 Niqob: {name}: bosh sahifada «{word}» topilmadi", f"🔴 Niqob: {name}: “{word}” is missing on the home page", f"🔴 Niqob: {name}: на главной странице нет «{word}»", f"🔴 Niqob: {name}: басты бетте «{word}» табылмады", f"🔴 Niqob: {name}: на головній сторінці немає «{word}»", f"🔴 Niqob: {name}: на галоўнай старонцы няма «{word}»"))
+        else:
             s["down"] = notify(L(f"🔴 Niqob: {name} javob bermayapti", f"🔴 Niqob: {name} is not responding", f"🔴 Niqob: {name} не отвечает", f"🔴 Niqob: {name} жауап бермей тұр", f"🔴 Niqob: {name} не відповідає", f"🔴 Niqob: {name} не адказвае"))
 
 def server_ip():
@@ -274,14 +281,54 @@ def cert_info(name):
 
 certs = {}                # domen -> (tekshirilgan vaqt, sertifikat tugash vaqti yoki None)
 
-def live_expiry(name, addr=("127.0.0.1", 443)):
-    """Caddy hozir shu domenga berayotgan sertifikatning tugash vaqti; yaroqli sertifikat bo'lmasa None."""
+def live_cert(name, addr=("127.0.0.1", 443)):
+    """Caddy hozir shu domenga berayotgan sertifikat: (tugash vaqti, umumiy muddati). Yaroqlisi bo'lmasa (None, None)."""
     try:
         with socket.create_connection(addr, timeout=5) as raw:
             with ssl.create_default_context().wrap_socket(raw, server_hostname=name) as s:
-                return ssl.cert_time_to_seconds(s.getpeercert()["notAfter"])
+                cert = s.getpeercert()
+                until = ssl.cert_time_to_seconds(cert["notAfter"])
+                return until, until - ssl.cert_time_to_seconds(cert["notBefore"])
     except (OSError, ValueError, KeyError):
-        return None
+        return None, None
+
+ssl_wait = {}             # domen -> avtomatik sertifikat yo'qligi keyingi safar qachon tekshiriladi
+ssl_told = {}             # domen -> oxirgi ogohlantirish vaqti
+
+def ssl_watch(name, d, until, life):
+    """Avtomatik SSL yangilanmasa yoki olinmasa, kuniga ko'pi bilan bir marta ogohlantiradi."""
+    now = time.monotonic()
+    if until:
+        ssl_wait.pop(name, None)
+        # Caddy muddatning 1/3 qismi qolganda yangilaydi; 1/6 qolsa, demak yangilay olmayapti
+        if until - time.time() >= life / 6:
+            ssl_told.pop(name, None)
+            return
+    elif now < ssl_wait.setdefault(name, now + 3600):     # yangi domen yoki server qayta yongan: kutamiz
+        return
+    if now - ssl_told.get(name, float("-inf")) < 86400:
+        return
+    if until:
+        n = max(0, int((until - time.time()) // 86400))
+        text = L(f"⚠️ Niqob: {name}: SSL avtomatik yangilanmayapti, {n} kun qoldi. Domen DNS'i shu serverga qaraganini tekshiring",
+                 f"⚠️ Niqob: {name}: SSL is not renewing automatically, days left: {n}. Check that the domain's DNS points to this server",
+                 f"⚠️ Niqob: {name}: SSL не продлевается автоматически, осталось дней: {n}. Проверьте, что DNS домена указывает на этот сервер",
+                 f"⚠️ Niqob: {name}: SSL автоматты түрде жаңартылмай жатыр, {n} күн қалды. Домен DNS-і осы серверге бағытталғанын тексеріңіз",
+                 f"⚠️ Niqob: {name}: SSL не подовжується автоматично, залишилося днів: {n}. Перевірте, що DNS домену вказує на цей сервер",
+                 f"⚠️ Niqob: {name}: SSL не падаўжаецца аўтаматычна, засталося дзён: {n}. Праверце, што DNS дамена паказвае на гэты сервер")
+    else:
+        ssl_wait[name] = now + 3600
+        dns = dns_check(main_host(name, d))
+        if not (dns["ok"] or dns["cloudflare"] and d.get("cf")):
+            return                                        # DNS hali bu serverga qaramagan: sertifikat bo'lmasligi tabiiy
+        text = L(f"⚠️ Niqob: {name}: SSL sertifikati olinmadi, sayt HTTPS orqali ochilmaydi. Sababi serverda: journalctl -u caddy",
+                 f"⚠️ Niqob: {name}: no SSL certificate, the site does not open over HTTPS. The reason is on the server: journalctl -u caddy",
+                 f"⚠️ Niqob: {name}: SSL-сертификат не получен, сайт не открывается по HTTPS. Причина на сервере: journalctl -u caddy",
+                 f"⚠️ Niqob: {name}: SSL сертификаты алынбады, сайт HTTPS арқылы ашылмайды. Себебі серверде: journalctl -u caddy",
+                 f"⚠️ Niqob: {name}: SSL-сертифікат не отримано, сайт не відкривається через HTTPS. Причина на сервері: journalctl -u caddy",
+                 f"⚠️ Niqob: {name}: SSL-сертыфікат не атрыманы, сайт не адкрываецца праз HTTPS. Прычына на серверы: journalctl -u caddy")
+    if notify(text):
+        ssl_told[name] = now
 
 def ssl_days(name, d):
     """Qolgan kunlar. None: hali tekshirilmagan, -1: sertifikat yo'q yoki yaroqsiz."""
@@ -294,11 +341,18 @@ def cert_loop():
     while True:
         for name, d in list(domains.items()):
             if not d["ssl"]:
-                certs.pop(name, None)
+                forget_cert(name)
                 continue
             at, until = certs.get(name, (float("-inf"), None))
-            if time.monotonic() - at >= (3600 if until else 30):     # yangi domenda tez-tez, keyin soatda bir
-                certs[name] = (time.monotonic(), None if DRY else live_expiry(main_host(name, d)))
+            if time.monotonic() - at < (3600 if until else 30):      # yangi domenda tez-tez, keyin soatda bir
+                continue
+            until, life = (None, None) if DRY else live_cert(main_host(name, d))
+            certs[name] = (time.monotonic(), until)
+            try:
+                if not DRY and not custom(name):                     # o'z sertifikatlarini expiry_loop kuzatadi
+                    ssl_watch(name, d, until, life)
+            except Exception as e:
+                print("SSL kuzatuvi xatosi:", e, file=sys.stderr)
         time.sleep(5)
 
 def anubis_up():
@@ -424,49 +478,169 @@ def reload_caddy():
     run("caddy", "validate", "--config", CADDYFILE, "--adapter", "caddyfile")
     run("caddy", "reload", "--config", CADDYFILE, "--adapter", "caddyfile")
 
-def write_conf(name, text):
-    """Config yozadi; Caddy qabul qilmasa eskisiga qaytaradi. text=None -> o'chirish."""
-    path = CONF_DIR / f"dp-{name}.caddy"
-    old = path.read_text() if path.exists() else None
-    def put(value):
-        if value is None:
-            path.unlink(missing_ok=True)
-        else:
-            path.write_text(value)
-            path.chmod(0o644)
-    put(text)
+def write_confs(texts):
+    """{domen: config} ni yozib, Caddy'ni bir marta yangilaydi; qabul qilmasa eskisiga qaytaradi. None -> o'chirish."""
+    paths = {name: CONF_DIR / f"dp-{name}.caddy" for name in texts}
+    old = {name: path.read_text() if path.exists() else None for name, path in paths.items()}
+    def put(values):
+        for name, value in values.items():
+            if value is None:
+                paths[name].unlink(missing_ok=True)
+            else:
+                paths[name].write_text(value)
+                paths[name].chmod(0o644)
     try:
+        put(texts)
         reload_caddy()
     except Exception:
         put(old)
         raise
 
-def apply(name, d):
+def write_conf(name, text):
+    write_confs({name: text})
+
+def conf(name, d):
     if d["ssl"] and custom(name):
         hosts = [name] + ([f"www.{name}"] if d.get("www") else [])
         if not all(covers(name, h) for h in hosts):
             raise ValueError(f"Sertifikatingiz www.{name} ni qamramaydi")
         share_with_caddy(name)
-    write_conf(name, render(name, d))
+    return render(name, d)
+
+def forget_cert(name):
+    """Sertifikat holati qaytadan tekshiriladi (yangi domen yoki o'zgargan sozlama)."""
     certs.pop(name, None)
+    ssl_wait.pop(name, None)
+
+def apply(name, d):
+    write_conf(name, conf(name, d))
+    forget_cert(name)
+
+class OriginHTTPS(http.client.HTTPSConnection):
+    """IP'ga ulanadi, lekin Caddy kabi sayt nomini (SNI) aytadi. Sertifikat tekshirilmaydi: origin'da ko'pincha self-signed."""
+    def __init__(self, ip, port, host, timeout):
+        super().__init__(ip, port, timeout=timeout)
+        self.site, self.tls = host, ssl._create_unverified_context()
+    def connect(self):
+        http.client.HTTPConnection.connect(self)
+        self.sock = self.tls.wrap_socket(self.sock, server_hostname=self.site)
+
+def connect(d, host):
+    if d["port"] in (443, 8443):
+        return OriginHTTPS(d["ip"], d["port"], host, timeout=8)
+    return http.client.HTTPConnection(d["ip"], d["port"], timeout=8)
+
+PAGE_LIMIT = 2 * 1024 * 1024
+
+def read_page(r, deadline, done):
+    """Javob matni. done(matn) rost bo'lishi bilan o'qish to'xtaydi: trafik behuda ketmasin."""
+    unzip = zlib.decompressobj(47) if (r.getheader("Content-Encoding") or "").lower() == "gzip" else None
+    raw, look = bytearray(), 4096
+    while True:
+        part = r.read1(65536)
+        raw += unzip.decompress(part, PAGE_LIMIT) if unzip else part
+        end = not part or len(raw) >= PAGE_LIMIT or time.time() > deadline
+        if end or len(raw) >= look:
+            meta = re.search(rb"charset=[\"']?([\w-]+)", raw[:4096], re.I)
+            for charset in (r.headers.get_content_charset(), meta and meta[1].decode(), "utf-8"):
+                try:
+                    text = raw.decode(charset, "replace") if charset else None
+                except LookupError:
+                    continue
+                if text is not None:
+                    break
+            if end or done(text):
+                return text
+            look = len(raw) * 2
+
+def home(name, d, done):
+    """Origin'dagi bosh sahifa: (status, javob vaqti ms, matn). Shu sayt ichidagi yo'naltirishlar kuzatiladi."""
+    host, path, start, ms = main_host(name, d), "/", time.time(), None
+    for hop in range(4):
+        c = connect(d, host)
+        try:
+            c.request("GET", path, headers={"Host": host, "User-Agent": "Mozilla/5.0 (compatible; Niqob monitoring)",
+                                            "Accept": "text/html,*/*;q=0.8", "Accept-Encoding": "gzip"})
+            r = c.getresponse()
+            ms = ms or max(1, int((time.time() - start) * 1000))
+            if r.status in (301, 302, 303, 307, 308) and hop < 3:
+                to = urllib.parse.urlsplit(urllib.parse.urljoin(f"http://{host}{path}", r.getheader("Location") or ""))
+                target = urllib.parse.quote((to.path or "/") + (f"?{to.query}" if to.query else ""), safe="/%?=&;:+,@!$'()*~[]", encoding="latin-1")
+                if to.hostname in (name, f"www.{name}") and (to.hostname, target) != (host, path):
+                    host, path = to.hostname, target
+                    continue
+            return r.status, ms, read_page(r, start + 20, done)
+        finally:
+            c.close()
+
+def flat(text):
+    """Solishtirish uchun: HTML belgilari ochilgan, bo'shliqlar bir xil, kichik harfda."""
+    return " ".join(html.unescape(text).split()).casefold()
 
 def check(name, d):
-    start = time.time()
+    word, start = d.get("word"), time.time()
+    state = {"online": False, "ms": None}
     try:
-        if d["port"] in (443, 8443):
-            # faqat "tirikmi" tekshiruvi: origin ko'pincha self-signed sertifikatda bo'ladi
-            ctx = ssl._create_unverified_context()
-            c = http.client.HTTPSConnection(d["ip"], d["port"], timeout=8, context=ctx)
+        if word:
+            has = lambda text: flat(word) in flat(text)
+            code, ms, text = home(name, d, has)
+            state = {"online": code < 500, "ms": ms}
+            if code < 500 and not has(text):
+                state.update(online=False, word=False)
         else:
-            c = http.client.HTTPConnection(d["ip"], d["port"], timeout=8)
-        c.request("HEAD", "/", headers={"Host": main_host(name, d)})
-        code = c.getresponse().status
-        c.close()
-        monitor[name] = {"online": code < 500, "ms": int((time.time() - start) * 1000)}
+            c = connect(d, main_host(name, d))
+            c.request("HEAD", "/", headers={"Host": main_host(name, d)})
+            code = c.getresponse().status
+            c.close()
+            state = {"online": code < 500, "ms": int((time.time() - start) * 1000)}
     except Exception:
-        monitor[name] = {"online": False, "ms": None}
-    if domains.get(name, {}).get("mon", True) and name in domains:
-        track(name, monitor[name]["online"])
+        pass
+    now = domains.get(name)
+    if not now or now.get("word") != word:    # tekshiruv paytida domen o'chirilgan yoki so'z o'zgargan
+        return
+    monitor[name] = state
+    if now.get("mon", True):
+        track(name, state, word)
+
+def set_word(body):
+    """Monitoring uchun so'z. Hozir sahifada bo'lmagan so'z saqlanmaydi: aks holda darrov yolg'on signal beradi."""
+    name, word = body.get("domain"), " ".join(str(body.get("word") or "").split())[:100]
+    if name not in domains:
+        raise ValueError("Domen topilmadi")
+    if word:
+        if len(word) < 3:
+            raise ValueError("So'z juda qisqa")
+        has = lambda text: flat(word) in flat(text)
+        try:
+            text = home(name, domains[name], has)[2]
+        except Exception:
+            raise ValueError("Sayt javob bermadi, so'zni tekshirib bo'lmadi")
+        if not has(text):
+            raise ValueError(f"Sahifada «{word}» topilmadi. Boshqa so'z yozing")
+    with lock:
+        if name not in domains:
+            raise ValueError("Domen topilmadi")
+        d = {k: v for k, v in domains[name].items() if k != "word"}
+        if word:
+            d["word"] = word
+        domains[name] = d
+        monitor.pop(name, None)
+        alerts.pop(name, None)
+        save()
+    if d.get("mon", True):
+        threading.Thread(target=check, args=(name, d), daemon=True).start()
+
+def suggest_word(name):
+    """Sahifa sarlavhasidan taklif: iloji bo'lsa sayt nomi."""
+    try:
+        text = home(name, domains[name], lambda t: "</title" in t.lower())[2]
+    except Exception:
+        return ""
+    m = re.search(r"<title[^>]*>(.*?)</title", text, re.S | re.I)
+    title = " ".join(html.unescape(m[1]).split()) if m else ""
+    parts = [p for p in re.split(r"\s+[-–—|·•»:]+\s+|\s*[|»]\s*", title) if len(p) >= 4]
+    site = name.split(".")[-2]
+    return next((p for p in parts if site in re.sub(r"[\W_]", "", p.casefold())), min(parts, key=len, default=title))[:100]
 
 def monitor_loop():
     last = {}
@@ -479,6 +653,8 @@ def monitor_loop():
         time.sleep(1)
 
 REPO_API = "https://api.github.com/repos/okebrat/Niqob/commits/main"
+CHANGES = "https://api.github.com/repos/okebrat/Niqob/contents/changes.json?ref={}"      # {}: commit, shuning uchun eskirib qolmaydi
+LANGS = ("uz", "en", "ru", "kk", "uk", "be")
 
 def version():
     """update.sh/install.sh yozgan commit; noma'lum bo'lsa bo'sh."""
@@ -493,6 +669,21 @@ def version_date():
     except OSError:
         return ""
 
+def news(latest):
+    """O'rnatilgan versiyadan keyingi o'zgarishlar, yangisi birinchi. Olinmasa bo'sh: yangilashga xalaqit bermaydi."""
+    try:
+        have = max(x["n"] for x in json.loads((BASE / "changes.json").read_text()))
+    except (OSError, ValueError, KeyError, TypeError):
+        have = 0
+    try:
+        req = urllib.request.Request(CHANGES.format(latest), headers={"User-Agent": "niqob", "Accept": "application/vnd.github.raw+json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            rows = [x for x in json.loads(r.read(1000000)) if x["n"] > have]
+        return [{k: str(x[k])[:400] for k in LANGS if x.get(k)} for x in sorted(rows, key=lambda x: -x["n"])[:20]]
+    except Exception as e:
+        print("changes.json:", e, file=sys.stderr)
+        return []
+
 def check_update():
     """Faqat tekshiradi: hech narsa yuklab olmaydi va o'rnatmaydi."""
     req = urllib.request.Request(REPO_API, headers={"User-Agent": "niqob", "Accept": "application/vnd.github.sha"})
@@ -501,8 +692,11 @@ def check_update():
             latest = r.read(100).decode().strip()
     except Exception:
         raise ValueError("GitHub bilan bog'lanib bo'lmadi")
+    if not re.fullmatch(r"[0-9a-f]{40}", latest):
+        raise ValueError("GitHub bilan bog'lanib bo'lmadi")
     current = version()
-    return {"current": current[:7], "latest": latest[:7], "new": current != latest, "can": bool(source_dir())}
+    new = current != latest
+    return {"current": current[:7], "latest": latest[:7], "new": new, "can": bool(source_dir()), "news": news(latest) if new else []}
 
 # Alohida transient unit'da ishlaydi: update.sh panelni qayta ishga tushirganda u to'xtab qolmaydi.
 # git pull repo egasi nomidan bajariladi, aks holda .git ichida root'ga tegishli fayllar qoladi.
@@ -610,6 +804,8 @@ def action(body):
         stats.forget(name)
         monitor.pop(name, None)
         alerts.pop(name, None)
+        ssl_told.pop(name, None)
+        forget_cert(name)
     elif act == "monitor":
         try:
             interval = int(body.get("interval"))
@@ -685,16 +881,152 @@ def action(body):
         raise ValueError("Noma'lum amal")
     save()
 
+# Zaxira fayli: MAGIC + salt + AES-256 (openssl) + HMAC. Kalitlar panel parolidan scrypt bilan olinadi.
+MAGIC = b"NIQOB1\n"
+BAD_FILE, BAD_PASSWORD = "Bu Niqob zaxira fayli emas", "Parol noto'g'ri yoki fayl buzilgan"
+backups = {}              # yuklab olish havolasi: id -> (tugash vaqti, fayl)
+
+def file_keys(password, salt):
+    k = hashlib.scrypt(password.strip().encode(), salt=salt, n=2**15, r=8, p=1, maxmem=2**26, dklen=64)
+    return k[:32].hex().encode(), k[32:]
+
+def aes(mode, data, key):
+    r, w = os.pipe()                    # kalit jarayonlar ro'yxatida ko'rinmasin
+    os.write(w, key)
+    os.close(w)
+    try:
+        p = subprocess.run(["openssl", "enc", mode, "-aes-256-cbc", "-pbkdf2", "-pass", f"fd:{r}"],
+                           input=data, capture_output=True, timeout=60, pass_fds=(r,))
+    finally:
+        os.close(r)
+    if p.returncode:
+        raise RuntimeError(p.stderr.decode(errors="replace").strip()[-300:])
+    return p.stdout
+
+def seal(data, password):
+    salt = secrets.token_bytes(16)
+    key, mac = file_keys(password, salt)
+    body = MAGIC + salt + aes("-e", data, key)
+    return body + hmac.digest(mac, body, "sha256")
+
+def unseal(blob, password):
+    if not blob.startswith(MAGIC) or len(blob) < len(MAGIC) + 80:
+        raise ValueError(BAD_FILE)
+    body, salt = blob[:-32], blob[len(MAGIC):][:16]
+    key, mac = file_keys(password, salt)
+    if not hmac.compare_digest(hmac.digest(mac, body, "sha256"), blob[-32:]):
+        raise ValueError(BAD_PASSWORD)
+    return aes("-d", body[len(MAGIC) + 16:], key)
+
+def make_backup():
+    """Domenlar, o'z sertifikatlari va Telegram. Panel paroli va statistika faylga kirmaydi."""
+    if not domains:
+        raise ValueError("Panelda hali domen yo'q")
+    out = {}
+    for name, d in domains.items():
+        out[name] = dict(d)
+        if custom(name):
+            out[name].update(cert=(CERTS / name / "fullchain.pem").read_text(), key=(CERTS / name / "privkey.pem").read_text())
+    blob = seal(zlib.compress(json.dumps({"domains": out, "telegram": tg_load()}).encode()), PASSWORD)
+    now = time.time()
+    for k in [k for k, (until, _) in backups.items() if until < now] + list(backups)[:-2]:
+        backups.pop(k, None)
+    link = secrets.token_urlsafe(24)
+    backups[link] = (now + 600, blob)
+    return {"id": link, "name": f"niqob-backup-{datetime.now():%Y-%m-%d}.niqob"}
+
+def clean(name, d):
+    """Fayldagi sozlama: faqat ma'lum maydonlar, har biri tekshirilgan holda."""
+    ip, port = origin(d)
+    www = d.get("www") is True and not name.startswith("www.")
+    out = {"ip": ip, "port": port, "ssl": d.get("ssl") is True, "paused": d.get("paused") is True,
+           "www": www, "www_main": www and d.get("www_main") is True, "cf": d.get("cf") is True,
+           "waf": d.get("waf") is True and d.get("ssl") is True,
+           "mon": d.get("mon") is not False, "stats": d.get("stats") is not False,
+           "added": d["added"] if re.fullmatch(r"\d\d\.\d\d\.\d{4}, \d\d:\d\d", str(d.get("added"))) else datetime.now().strftime("%d.%m.%Y, %H:%M")}
+    interval = d.get("interval", 30)
+    out["interval"] = interval if type(interval) is int and 10 <= interval <= 86400 else 30
+    word = " ".join(str(d.get("word") or "").split())[:100]
+    if word:
+        out["word"] = word
+    return out
+
+def restore(body):
+    """Fayldagi domenlarni qo'shadi. Panelda bor domenlarga tegmaydi."""
+    try:
+        blob = base64.b64decode(str(body.get("file") or ""), validate=True)
+    except ValueError:
+        raise ValueError(BAD_FILE)
+    raw = unseal(blob, str(body.get("password") or ""))
+    try:
+        box = json.loads(zlib.decompressobj().decompress(raw, 64 * 1024 * 1024))
+        items = list(box["domains"].items())
+    except (zlib.error, ValueError, KeyError, TypeError, AttributeError):
+        raise ValueError(BAD_FILE)
+    out = {"added": [], "skipped": [], "nowaf": [], "failed": [], "telegram": False, "ip": server_ip()}
+    taken = set(domains) | {f"www.{n}" for n, x in domains.items() if x.get("www")}
+    waf, new, texts = anubis_up(), {}, {}
+    if any(isinstance(d, dict) and d.get("cf") for _, d in items):
+        cf_ranges(refresh=True)
+    def failed(name, e):
+        new.pop(name, None)
+        shutil.rmtree(CERTS / name, ignore_errors=True)
+        out["failed"].append([name, str(e)])
+    for name, d in items:
+        if name in taken:
+            out["skipped"].append(name)
+            continue
+        if not DOMAIN_RE.fullmatch(name) or not isinstance(d, dict):
+            out["failed"].append([str(name)[:80], "Domen noto'g'ri (masalan: example.com)"])
+            continue
+        try:
+            n = clean(name, d)
+            if n["www"] and f"www.{name}" in taken:
+                raise ValueError("Bu domen allaqachon qo'shilgan")
+            if n["waf"] and not waf:
+                n["waf"] = False
+                out["nowaf"].append(name)
+            shutil.rmtree(CERTS / name, ignore_errors=True)
+            if d.get("cert") and d.get("key"):
+                install_cert(name, d["cert"], d["key"])
+            texts[name], new[name] = conf(name, n), n
+            taken |= {name} | ({f"www.{name}"} if n["www"] else set())
+        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            failed(name, e)
+    try:
+        write_confs(texts)
+    except Exception:                   # bitta domen sabab hammasi rad etilmasin
+        for name, text in texts.items():
+            try:
+                write_conf(name, text)
+            except Exception as e:
+                failed(name, e)
+    for name in new:
+        forget_cert(name)
+    domains.update(new)
+    save()
+    out["added"] = list(new)
+    out["nowaf"] = [n for n in out["nowaf"] if n in new]
+    tg, old = box.get("telegram"), tg_load()
+    if isinstance(tg, dict) and not (old["token"] and old["chat"]):
+        token, chat = str(tg.get("token") or ""), str(tg.get("chat") or "")
+        if TOKEN_RE.fullmatch(token) and CHAT_RE.fullmatch(chat):
+            tg_write({"token": token, "chat": chat})
+            out["telegram"] = True
+    return out
+
 class Handler(BaseHTTPRequestHandler):
-    def send(self, code, data, ctype="application/json", cookie=None):
+    def send(self, code, data, ctype="application/json", cookie=None, filename=None):
         raw = data if isinstance(data, bytes) else json.dumps(data).encode()
         self.send_response(code)
-        self.send_header("Content-Type", ctype + "; charset=utf-8")
+        self.send_header("Content-Type", ctype if filename else ctype + "; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
         if cookie:
             self.send_header("Set-Cookie", cookie)
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.end_headers()
         self.wfile.write(raw)
 
@@ -755,6 +1087,16 @@ class Handler(BaseHTTPRequestHandler):
             if name not in domains:
                 return self.send(404, {"error": "Topilmadi"})
             self.send(200, stats.detail(name))
+        elif self.path.startswith("/api/word?"):
+            name = urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("domain", [""])[0]
+            if name not in domains:
+                return self.send(404, {"error": "Topilmadi"})
+            self.send(200, {"word": suggest_word(name)})
+        elif self.path.startswith("/api/backup?"):
+            until, blob = backups.get(urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("id", [""])[0], (0, b""))
+            if until < time.time():
+                return self.send(404, {"error": "Topilmadi"})
+            self.send(200, blob, "application/octet-stream", filename=f"niqob-backup-{datetime.now():%Y-%m-%d}.niqob")
         elif self.path == "/api/server":
             self.send(200, {"ip": server_ip()})
         elif self.path == "/api/load":
@@ -784,7 +1126,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, {"error": "Ruxsat yo'q"})
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= 65536: raise ValueError("So'rov noto'g'ri")
+            if not 0 < size <= (12 * 1024 * 1024 if self.path == "/api/restore" else 65536): raise ValueError("So'rov noto'g'ri")
             body = json.loads(self.rfile.read(size))
             if self.path == "/api/login":
                 return self.login(body)
@@ -806,6 +1148,17 @@ class Handler(BaseHTTPRequestHandler):
                     with lock:
                         start_update()
                 return self.send(200, {"ok": True})
+            if self.path == "/api/word":
+                set_word(body)
+                return self.send(200, {"ok": True})
+            if self.path == "/api/backup":
+                with lock:
+                    result = make_backup()
+                return self.send(200, result)
+            if self.path == "/api/restore":
+                with lock:
+                    result = restore(body)
+                return self.send(200, result)
             if self.path == "/api/anubis":
                 if not DRY:
                     install_anubis()

@@ -6,7 +6,7 @@ set -e
 SRC="$(cd "$(dirname "$0")" && pwd)"
 bash "$SRC/rename.sh"
 APP=/opt/niqob
-CODE=(app.py stats.py index.html login.html get-anubis.py install-anubis.sh update-bots.py)
+CODE=(app.py stats.py index.html login.html get-anubis.py install-anubis.sh update-bots.py changes.json)
 
 # Waits until the panel really answers. "systemctl is-active" alone is not enough:
 # a service that keeps crashing is "active" between its restarts.

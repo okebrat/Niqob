@@ -9,3 +9,4 @@ __pycache__/
 telegram.json
 lang.txt
 *.tar.gz
+*.niqob
