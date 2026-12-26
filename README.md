@@ -70,9 +70,9 @@ While you type the domain, the panel shows whether its DNS points to this server
 - **Pause / Resume:** visitors get error 503 while paused. Nothing is deleted.
 - **IP / port:** change the origin when the site moves to another server. Statistics and certificate are kept.
 - **Reapply settings:** writes the domain's Caddy config again and reloads Caddy. If the domain has no certificate yet, Caddy tries again at once.
-- **SSL, CF, WAF:** switch each on or off per domain. WAF needs SSL.
+- **SSL, Cloudflare, WAF:** switch each on or off per domain. WAF needs SSL.
 - **www redirect:** off, www → domain or domain → www.
-- **Domain redirect:** sends everyone who opens this domain to a new one and keeps the page address: `old.com/page?x=1` → `new.com/page?x=1` (301). The panel first checks that the new domain opens and does not send visitors back to the old one. The site settings are kept, so it can be turned off at any time; browsers remember the redirect for up to an hour. While it is on, WAF, monitoring and the keyword do nothing. The www name goes to the new domain too if `www redirect` is on. A domain that has no site can be added right away as a redirect: tick `Redirect to another domain` in the form, no origin IP is needed.
+- **Domain redirect:** sends everyone who opens this domain to a new one and keeps the page address: `old.com/page?x=1` → `new.com/page?x=1` (301). The panel first checks that the new domain opens and does not send visitors back to the old one. The site settings are kept, so it can be turned off at any time; browsers remember the redirect for up to an hour. While it is on, WAF, monitoring and the keyword do nothing. The www name goes to the new domain too if `www redirect` is on. A domain that has no site can be added right away as a redirect: turn on `Redirect to another domain` in the form, no origin IP is needed.
 - **HTTP/3:** on by default, needs SSL. Turn it off if providers limit HTTP/3 (UDP) and the site opens slowly or not at all. The panel then answers `Alt-Svc: clear`: browsers stop using HTTP/3, forget that it was offered, and the site works over HTTP/2. The server itself still accepts HTTP/3, so a direct test may show it. For a domain behind Cloudflare turn HTTP/3 off in Cloudflare.
 - **Keyword:** a word that monitoring looks for on the home page (see Monitoring).
 - **Delete:** removes the config, statistics, logs and uploaded certificate. **First point the DNS A record back to the site server**, otherwise the site stops opening.
@@ -91,7 +91,7 @@ Statistics can be switched off per domain (the switch next to today's requests):
 Caddy writes access logs to `/var/log/caddy/niqob/` (rotated, about 60 MB per domain at most); the panel keeps only totals and hashed IPs for the current day. Deleting a domain deletes its logs.
 
 ## Cloudflare
-If the domain is proxied by Cloudflare (orange cloud), tick "Behind Cloudflare" (the panel also detects it and asks), or press `CF` on the domain row.
+If the domain is proxied by Cloudflare (orange cloud), turn on `Behind Cloudflare` in the form (the panel also detects it and asks), or press `Cloudflare` on the domain row.
 Then `X-Real-IP` and `X-Forwarded-For` carry the real visitor IP, trusted only for requests coming from official Cloudflare ranges (refreshed daily).
 Turn **SSL on** for the domain in the panel (or upload your own certificate, e.g. a Cloudflare Origin certificate), then in Cloudflare set SSL/TLS mode to **Full (strict)**; "Flexible" causes a redirect loop. Your site must read `X-Real-IP` to use it.
 

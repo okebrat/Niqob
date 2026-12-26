@@ -875,7 +875,8 @@ def version_date():
         return ""
 
 def news(latest):
-    """O'rnatilgan versiyadan keyingi o'zgarishlar, yangisi birinchi. Olinmasa bo'sh: yangilashga xalaqit bermaydi."""
+    """O'rnatilgan versiyadan keyingi o'zgarishlar, yangisi birinchi, "mayda tuzatishlar" ("small") oxirida.
+    Olinmasa bo'sh: yangilashga xalaqit bermaydi."""
     try:
         have = max(x["n"] for x in json.loads((BASE / "changes.json").read_text()))
     except (OSError, ValueError, KeyError, TypeError):
@@ -884,7 +885,7 @@ def news(latest):
         req = urllib.request.Request(CHANGES.format(latest), headers={"User-Agent": "niqob", "Accept": "application/vnd.github.raw+json"})
         with urllib.request.urlopen(req, timeout=10) as r:
             rows = [x for x in json.loads(r.read(1000000)) if x["n"] > have]
-        return [{k: str(x[k])[:400] for k in LANGS if x.get(k)} for x in sorted(rows, key=lambda x: -x["n"])[:20]]
+        return [{k: str(x[k])[:400] for k in LANGS if x.get(k)} for x in sorted(rows, key=lambda x: (bool(x.get("small")), -x["n"]))[:20]]
     except Exception as e:
         print("changes.json:", e, file=sys.stderr)
         return []
