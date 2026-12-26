@@ -707,7 +707,7 @@ class Handler(BaseHTTPRequestHandler):
     def cookie(self, value, max_age=None):
         secure = "; Secure" if self.headers.get("X-Real-IP") else ""    # Caddy orqali = HTTPS
         age = "" if max_age is None else f"; Max-Age={max_age}"
-        return f"niqob_session={value}; Path=/; HttpOnly; SameSite=Strict{secure}{age}"
+        return f"niqob_session={value}; Path=/; HttpOnly; SameSite=Lax{secure}{age}"
 
     def login(self, body):
         ip = self.headers.get("X-Real-IP") or self.client_address[0]   # Caddy bu headerni o'zi yozadi
