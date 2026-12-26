@@ -33,7 +33,7 @@ Interface: English (default), Uzbek, Russian, Kazakh, Ukrainian, Belarusian.
 
 CPU, RAM and disk figures are estimates, not measured. All traffic passes through this server, so size bandwidth and monthly traffic for your sites.
 
-**HTTP/3** uses UDP port 443. Without it sites still work over HTTP/2 and HTTP/1.1. If the firewall is on: `ufw allow 443/udp`. Check a domain from outside at https://http3check.net.
+**HTTP/3** uses UDP port 443. Without it sites still work over HTTP/2 and HTTP/1.1. If the firewall is on: `ufw allow 443/udp`. Check a domain from outside at https://http3check.net. HTTP/3 can be turned off per domain (see [Manage a domain](#manage-a-domain)).
 
 ## Install (clean Ubuntu/Debian VPS, ports 80, 443 and 8443 open)
 1. As root, run:
@@ -72,6 +72,7 @@ While you type the domain, the panel shows whether its DNS points to this server
 - **Reapply settings:** writes the domain's Caddy config again and reloads Caddy.
 - **SSL, CF, WAF:** switch each on or off per domain. WAF needs SSL.
 - **www redirect:** off, www → domain or domain → www.
+- **HTTP/3:** on by default, needs SSL. Turn it off if providers limit HTTP/3 (UDP) and the site opens slowly or not at all. The panel then answers `Alt-Svc: clear`: browsers stop using HTTP/3, forget that it was offered, and the site works over HTTP/2. The server itself still accepts HTTP/3, so a direct test may show it. For a domain behind Cloudflare turn HTTP/3 off in Cloudflare.
 - **Keyword:** a word that monitoring looks for on the home page (see Monitoring).
 - **Delete:** removes the config, statistics, logs and uploaded certificate. **First point the DNS A record back to the site server**, otherwise the site stops opening.
 
@@ -95,8 +96,10 @@ Turn **SSL on** for the domain in the panel (or upload your own certificate, e.g
 
 This is not DDoS protection or a CDN cache.
 
-## Language
+## Language and theme
 Choose it in the panel; the browser remembers it. Telegram messages use the language last chosen in the panel (before that, `PANEL_LANG=en|uz|ru|kk|uk|be` from `/etc/niqob.env`).
+
+The sun/moon button at the top switches between the dark (default) and the light theme. Each browser remembers its own choice.
 
 ## Change the password
 Edit `PANEL_PASSWORD` in `/etc/niqob.env`, then `sudo systemctl restart niqob`.
@@ -160,7 +163,7 @@ There is no automatic migration from the earlier Nginx version: install on a cle
 
 Domains that are already in the panel are not touched, so the same file also brings back a domain deleted by mistake. If Anubis is not installed, domains are added with WAF off. Automatic certificates are issued again after the DNS switch, so HTTPS may fail for a short time; `sudo systemctl restart caddy` requests them at once.
 
-The file cannot be opened without the password the panel had when the file was made.
+The password of the new panel can be different: the old one is typed only once, when restoring, and changes nothing. Without the password the old panel had when the file was made, the file cannot be opened.
 
 **Over SSH** (this archive is **not** encrypted and also holds the panel password). On the **old** server:
 

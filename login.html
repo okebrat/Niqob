@@ -1,20 +1,22 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Niqob: sign in</title><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20512%20512%22%3E%3Crect%20width%3D%22512%22%20height%3D%22512%22%20rx%3D%22112%22%20fill%3D%22%230f172a%22/%3E%3Cpath%20fill%3D%22%2310b981%22%20d%3D%22M64%20196c0-22%2016-36%2040-38%2056-5%20104%208%20152%2034%2048-26%2096-39%20152-34%2024%202%2040%2016%2040%2038%200%2092-48%20166-118%20166-35%200-52-18-74-44-22%2026-39%2044-74%2044-70%200-118-74-118-166z%22/%3E%3Cpath%20fill%3D%22%230f172a%22%20d%3D%22M118%20238c24-30%2074-30%20102%208-26%2030-78%2030-102-8zM394%20238c-24-30-74-30-102%208%2026%2030%2078%2030%20102-8z%22/%3E%3C/svg%3E">
-<style>
+<script>try{if(localStorage.getItem('theme')==='light')document.documentElement.dataset.theme='light'}catch(e){}</script><style>
+:root{color-scheme:dark;--bg:#0f172a;--card:#1e293b;--line:#334155;--text:#f1f5f9;--strong:#fff;--soft:#cbd5e1;--muted:#94a3b8;--btn:#64748b;--blue:#688db9;--ok:#10b981;--ok2:#34d399;--okbg:#1f3b45;--bad:#f87171;--badbg:#3b2632;--warn:#fbbf24;--sel:#064e3b;--new:#0f4c3a;--link:#38bdf8}
+:root[data-theme=light]{color-scheme:light;--bg:#f1f5f9;--card:#fff;--line:#cbd5e1;--text:#0f172a;--strong:#0f172a;--soft:#334155;--muted:#5b6b82;--btn:#64748b;--blue:#3f73a6;--ok:#047857;--ok2:#047857;--okbg:#d1fae5;--bad:#b91c1c;--badbg:#fee2e2;--warn:#a34b04;--sel:#d1fae5;--new:#d1fae5;--link:#0369a1}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:#0f172a;color:#f1f5f9;font:16px system-ui,sans-serif}
-form{width:100%;max-width:380px;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:28px}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif}
+form{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px}
 h1{margin:0 0 20px;text-align:center;font-size:28px}
 label{display:block;font-weight:600;margin:14px 0 8px}
-input[type=text],input[type=password]{width:100%;background:#0f172a;border:1px solid #334155;border-radius:10px;color:#fff;padding:14px;font:inherit}
+input[type=text],input[type=password]{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;color:var(--strong);padding:14px;font:inherit}
 .pw{display:flex;gap:8px}
-button{border:0;border-radius:10px;color:#fff;font:inherit;cursor:pointer;background:#64748b;padding:12px 16px}
+button{border:0;border-radius:10px;color:#fff;font:inherit;cursor:pointer;background:var(--btn);padding:12px 16px}
 #go{width:100%;background:#2f6fb8;margin-top:20px;padding:15px;font-weight:600}
 button:disabled{opacity:.5}
 .remember{font-weight:400}
-#err{color:#f87171;margin-top:14px;text-align:center;min-height:1.2em}
-select{display:block;margin:12px auto 0;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:8px;padding:6px;font:inherit}
+#err{color:var(--bad);margin-top:14px;text-align:center;min-height:1.2em}
+select{display:block;margin:12px auto 0;background:var(--bg);color:var(--strong);border:1px solid var(--line);border-radius:8px;padding:6px;font:inherit}
 h1 .logo{width:1.4em;height:1.4em;vertical-align:-.4em;margin-right:8px}
 </style></head><body>
 <form id="f">

@@ -445,6 +445,8 @@ def render(name, d):
     address = host if d["ssl"] else f"http://{host}"
     tls = f"\ttls {CERTS/name}/fullchain.pem {CERTS/name}/privkey.pem\n" if d["ssl"] and custom(name) else ""
     waf = d.get("waf") and d["ssl"] and not d["paused"]
+    # Alt-Svc: clear — brauzerga HTTP/3 taklif qilinmaydi, avval eslab qolgani ham unutiladi
+    h3 = "\theader Alt-Svc clear\n" if d["ssl"] and d.get("h3") is False else ""
     internal = ""
     if d["paused"]:
         body = "\trespond 503\n"
@@ -466,12 +468,12 @@ def render(name, d):
         if waf:
             inner = ["X-Real-IP {header.X-Real-IP}", "X-Forwarded-For {header.X-Real-IP}", "X-Forwarded-Proto https"]
             internal = f"http://{host}:{BACKEND_PORT} {{\n\tbind 127.0.0.1\n{proxy(host, d, inner)}}}\n"
-    out = f"{address} {{\n{tls}{stats.log_block(name) if logged else ''}{body}}}\n"
+    out = f"{address} {{\n{tls}{h3}{stats.log_block(name) if logged else ''}{body}}}\n"
     if d.get("www"):
         scheme = "https" if d["ssl"] else "http"
         other = name if host != name else f"www.{name}"
         source = other if d["ssl"] else f"http://{other}"
-        out += f"{source} {{\n{tls}\tredir {scheme}://{host}{{uri}} permanent\n}}\n"
+        out += f"{source} {{\n{tls}{h3}\tredir {scheme}://{host}{{uri}} permanent\n}}\n"
     return out + internal
 
 def reload_caddy():
@@ -837,13 +839,14 @@ def action(body):
             write_conf(name, render(name, domains[name]))
             raise
         domains[name] = d
-    elif act in ("pause", "ssl", "refresh", "www", "waf", "cf", "stats", "edit"):
+    elif act in ("pause", "ssl", "refresh", "www", "waf", "cf", "h3", "stats", "edit"):
         d = dict(domains[name])
         if act == "pause": d["paused"] = not d["paused"]
         if act == "edit":
             d["ip"], d["port"] = origin(body)
             monitor.pop(name, None)
         if act == "stats": d["stats"] = not d.get("stats", True)
+        if act == "h3": d["h3"] = not d.get("h3", True)
         if act == "ssl":
             if d["ssl"] and d.get("waf"):
                 raise ValueError("Avval WAF'ni o'chiring: u faqat SSL bilan ishlaydi")
@@ -942,7 +945,7 @@ def clean(name, d):
     out = {"ip": ip, "port": port, "ssl": d.get("ssl") is True, "paused": d.get("paused") is True,
            "www": www, "www_main": www and d.get("www_main") is True, "cf": d.get("cf") is True,
            "waf": d.get("waf") is True and d.get("ssl") is True,
-           "mon": d.get("mon") is not False, "stats": d.get("stats") is not False,
+           "mon": d.get("mon") is not False, "stats": d.get("stats") is not False, "h3": d.get("h3") is not False,
            "added": d["added"] if re.fullmatch(r"\d\d\.\d\d\.\d{4}, \d\d:\d\d", str(d.get("added"))) else datetime.now().strftime("%d.%m.%Y, %H:%M")}
     interval = d.get("interval", 30)
     out["interval"] = interval if type(interval) is int and 10 <= interval <= 86400 else 30
