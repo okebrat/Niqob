@@ -494,7 +494,53 @@ def check_update():
     except Exception:
         raise ValueError("GitHub bilan bog'lanib bo'lmadi")
     current = version()
-    return {"current": current[:7], "latest": latest[:7], "new": current != latest}
+    return {"current": current[:7], "latest": latest[:7], "new": current != latest, "can": bool(source_dir())}
+
+# Alohida transient unit'da ishlaydi: update.sh panelni qayta ishga tushirganda u to'xtab qolmaydi.
+# git pull repo egasi nomidan bajariladi, aks holda .git ichida root'ga tegishli fayllar qoladi.
+UPDATE_SCRIPT = """exec >"$2/update.log" 2>&1
+own=$(stat -c %U "$1")
+home=$(getent passwd "$own" | cut -d: -f6)
+if runuser -u "$own" -- env HOME="$home" git -C "$1" pull --ff-only && bash "$1/update.sh"; then
+  echo ok > "$2/update.status"
+else
+  echo fail > "$2/update.status"
+fi"""
+
+def source_dir():
+    """Repo joylashgan papka (install.sh/update.sh yozadi); topilmasa None."""
+    try:
+        src = Path((BASE / "src").read_text().strip())
+        return src if (src / "update.sh").is_file() and (src / ".git").is_dir() else None
+    except OSError:
+        return None
+
+def start_update():
+    src = source_dir()
+    if not src:
+        raise ValueError("Repo papkasi topilmadi. Bir marta serverda yangilang")
+    if update_state()["state"] == "running":
+        raise ValueError("Yangilanish allaqachon ketyapti")
+    (BASE / "update.status").write_text("running")
+    r = subprocess.run(["systemd-run", "--unit=niqob-update", "--collect", "--quiet", "/bin/bash", "-c",
+                        UPDATE_SCRIPT, "niqob-update", str(src), str(BASE)], capture_output=True, text=True, timeout=20)
+    if r.returncode:
+        (BASE / "update.status").write_text("fail")
+        (BASE / "update.log").write_text(r.stderr)
+        raise ValueError("Yangilanishni boshlab bo'lmadi")
+
+def update_state():
+    def read(name):
+        try:
+            return (BASE / name).read_text(errors="replace").strip()
+        except OSError:
+            return ""
+    state = read("update.status")
+    if state == "running" and subprocess.run(["systemctl", "is-active", "--quiet", "niqob-update"]).returncode:
+        state = read("update.status")       # hozirgina tugagan bo'lishi mumkin
+        if state == "running":
+            state = "fail"
+    return {"state": state, "log": read("update.log")[-1500:]}
 
 def origin(body):
     """Origin IP va portni tekshiradi."""
@@ -709,6 +755,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, check_update())
             except ValueError as e:
                 self.send(400, {"error": str(e)})
+        elif self.path == "/api/update-state":
+            self.send(200, update_state())
         elif self.path == "/api/tg":        # tokenning o'zi brauzerga qaytarilmaydi
             cfg = tg_load()
             self.send(200, {"token_set": bool(cfg["token"]), "chat": cfg["chat"]})
@@ -741,6 +789,11 @@ class Handler(BaseHTTPRequestHandler):
                 set_lang(body.get("lang"))
                 with lock:
                     tg_save(body)
+                return self.send(200, {"ok": True})
+            if self.path == "/api/update":
+                if not DRY:
+                    with lock:
+                        start_update()
                 return self.send(200, {"ok": True})
             if self.path == "/api/anubis":
                 if not DRY:

@@ -35,6 +35,7 @@ dpkg --compare-versions "$(dpkg-query -W -f='${Version}' caddy)" ge 2.10 || { ec
 
 install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/niqob/
 git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD > /opt/niqob/commit 2>/dev/null || rm -f /opt/niqob/commit
+echo "$SRC" > /opt/niqob/src           # for the update button
 
 cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak
 MAIL="$(awk '$1=="email"{print $2; exit}' /etc/caddy/Caddyfile)"
