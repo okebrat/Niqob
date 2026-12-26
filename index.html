@@ -398,7 +398,7 @@ $('domain').onchange=async()=>{
   $('dns').textContent=r.cloudflare?tr('Cloudflare aniqlandi'):r.ok?tr('✅ DNS shu serverga qaragan'):tr('⚠️ DNS: {} (server IP: {})',r.ips.join(', ')||tr('topilmadi'),r.server||tr("noma'lum"))}
  catch(e){$('dns').textContent=trMsg(e.message)}
 };
-api('/api/version').then(v=>{if(v.current)$('ver').textContent='Niqob '+v.current}).catch(()=>{});
+api('/api/version').then(v=>{if(v.current)$('ver').textContent='Niqob '+v.current+(v.date?' · '+v.date:'')}).catch(()=>{});
 $('upd').onclick=async()=>{$('upd').disabled=true;
  try{const r=await api('/api/update-check');$('updInfo').hidden=false;$('updNew').hidden=!r.new;$('updRun').hidden=!r.can;$('updManual').hidden=!!r.can;
   $('updText').textContent=r.new?tr(r.can?'Yangi versiya bor.':'Yangi versiya bor. Serverda shu buyruqni ishga tushiring:'):tr("✅ Eng so'nggi versiya o'rnatilgan");$('upd').closest('footer').scrollIntoView({behavior:'smooth',block:'end'})}catch(e){fail(e.message)}

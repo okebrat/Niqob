@@ -20,6 +20,7 @@ install -d -m 700 /opt/niqob
 install -m 644 "$SRC"/{app.py,stats.py,index.html,login.html,get-anubis.py,install-anubis.sh,update-bots.py} /opt/niqob/
 git -c safe.directory="$SRC" -C "$SRC" rev-parse HEAD > /opt/niqob/commit 2>/dev/null || rm -f /opt/niqob/commit
 echo "$SRC" > /opt/niqob/src           # for the update button
+git -c safe.directory="$SRC" -C "$SRC" log -1 --format=%cd --date=format:%d.%m.%Y > /opt/niqob/date 2>/dev/null || rm -f /opt/niqob/date
 read -rsp "Panel password (at least 12 characters, letters and digits only): " PW; echo
 [[ "$PW" =~ ^[A-Za-z0-9]{12,}$ ]] || { echo "Password does not meet the rules"; exit 1; }
 read -rp "Email for SSL account (optional, press Enter to skip): " MAIL

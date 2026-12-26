@@ -485,6 +485,12 @@ def version():
     except OSError:
         return ""
 
+def version_date():
+    try:
+        return (BASE / "date").read_text().strip()[:10]
+    except OSError:
+        return ""
+
 def check_update():
     """Faqat tekshiradi: hech narsa yuklab olmaydi va o'rnatmaydi."""
     req = urllib.request.Request(REPO_API, headers={"User-Agent": "niqob", "Accept": "application/vnd.github.sha"})
@@ -749,7 +755,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/load":
             self.send(200, sysinfo())
         elif self.path == "/api/version":
-            self.send(200, {"current": version()[:7]})
+            self.send(200, {"current": version()[:7], "date": version_date()})
         elif self.path == "/api/update-check":
             try:
                 self.send(200, check_update())
