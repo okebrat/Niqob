@@ -506,11 +506,14 @@ def check_update():
 
 # Alohida transient unit'da ishlaydi: update.sh panelni qayta ishga tushirganda u to'xtab qolmaydi.
 # git pull repo egasi nomidan bajariladi, aks holda .git ichida root'ga tegishli fayllar qoladi.
+# 3: yangi versiya ishga tushmadi, update.sh oldingisini qaytardi.
 UPDATE_SCRIPT = """exec >"$2/update.log" 2>&1
 own=$(stat -c %U "$1")
 home=$(getent passwd "$own" | cut -d: -f6)
 if runuser -u "$own" -- env HOME="$home" git -C "$1" pull --ff-only && bash "$1/update.sh"; then
   echo ok > "$2/update.status"
+elif [ $? = 3 ]; then
+  echo back > "$2/update.status"
 else
   echo fail > "$2/update.status"
 fi"""
