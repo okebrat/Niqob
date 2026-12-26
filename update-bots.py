@@ -43,7 +43,7 @@ def ranges(url):
     out = [str(ipaddress.ip_network(p.get("ipv4Prefix") or p["ipv6Prefix"])) for p in data["prefixes"]]
     if not out:
         raise ValueError("empty list")
-    return out
+    return sorted(out)      # stable order, so that unchanged lists compare equal
 
 def build(fetch=ranges):
     bots, failed = [{"import": "(data)/common/keep-internet-working.yaml"}], []
@@ -67,10 +67,17 @@ def main():
         sys.exit("Could not download IP lists, nothing changed:\n" + "\n".join(failed))
     old_policy = POLICY.read_text() if POLICY.exists() else None
     old_env = ENV.read_text()
-    POLICY.write_text(json.dumps(policy, indent=1))        # JSON is valid YAML
-    POLICY.chmod(0o644)
+    text = json.dumps(policy, indent=1)                    # JSON is valid YAML
     lines = [l for l in old_env.splitlines() if not l.startswith("POLICY_FNAME=")]
-    ENV.write_text("\n".join(lines + [f"POLICY_FNAME={POLICY}"]) + "\n")
+    env = "\n".join(lines + [f"POLICY_FNAME={POLICY}"]) + "\n"
+    # a restart briefly breaks WAF sites (502), so skip it when nothing changed
+    if (text, env) == (old_policy, old_env) and \
+            not subprocess.run(["systemctl", "is-active", "--quiet", "anubis@panel"]).returncode:
+        print("Bot rules unchanged")
+        return
+    POLICY.write_text(text)
+    POLICY.chmod(0o644)
+    ENV.write_text(env)
     subprocess.run(["systemctl", "restart", "anubis@panel"], check=False)
     time.sleep(3)
     if subprocess.run(["systemctl", "is-active", "--quiet", "anubis@panel"]).returncode:
