@@ -1027,6 +1027,7 @@ def start_update():
     if update_state()["state"] == "running":
         raise ValueError("Yangilanish allaqachon ketyapti")
     (BASE / "update.status").write_text("running")
+    (BASE / "update.step").write_text("1")
     r = subprocess.run(["systemd-run", "--unit=niqob-update", "--collect", "--quiet", "/bin/bash", "-c",
                         UPDATE_SCRIPT, "niqob-update", str(src), str(BASE)], capture_output=True, text=True, timeout=20)
     if r.returncode:
@@ -1045,7 +1046,8 @@ def update_state():
         state = read("update.status")       # hozirgina tugagan bo'lishi mumkin
         if state == "running":
             state = "fail"
-    return {"state": state, "log": read("update.log")[-1500:]}
+    step = read("update.step")
+    return {"state": state, "step": int(step) if step in ("1", "2", "3") else 0, "log": read("update.log")[-1500:]}
 
 def origin(body):
     """Origin IP va portni tekshiradi."""

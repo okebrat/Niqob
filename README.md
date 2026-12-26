@@ -163,7 +163,7 @@ Behind Cloudflare, enable Cloudflare mode. Without it every visitor has a Cloudf
 ## Update
 `cd ~/Niqob && git pull && bash update.sh`
 
-At the bottom of the panel, `Check for updates` compares the installed version with GitHub. If there is a newer one, you see what has changed in the panel language, and the `Update panel` button pulls it and runs `update.sh`; nothing is updated until you press it. The sites keep working meanwhile; only domains with WAF may return error 502 for a few seconds, and only if the bot rules have changed. If the new version does not start, the previous one is put back automatically. A documentation-only change also counts as newer. On an installation made before this button existed, run the command above once. If an update fails, see `/opt/niqob/update.log` and run the command over SSH.
+At the bottom of the panel, `Check for updates` compares the installed version with GitHub. If there is a newer one, you see what has changed in the panel language, and the `Update panel` button pulls it and runs `update.sh`; nothing is updated until you press it. The progress is shown in percent. The sites keep working meanwhile; only domains with WAF may return error 502 for a few seconds, and only if the bot rules have changed. If the new version does not start, the previous one is put back automatically. A documentation-only change also counts as newer. On an installation made before this button existed, run the command above once. If an update fails, see `/opt/niqob/update.log` and run the command over SSH.
 
 There is no automatic migration from the earlier Nginx version: install on a clean server and add the domains again.
 

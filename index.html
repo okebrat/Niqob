@@ -15,6 +15,7 @@ label,.label{display:block;font-weight:600;margin-bottom:8px}.label{margin-top:1
 
 footer.card{text-align:center;max-width:520px;margin:24px auto;padding:16px}footer #ver{display:block;margin:0 0 10px}footer button{width:100%;margin:0;justify-content:center}footer p{margin:14px 0 10px}#updCmd{display:block;user-select:all;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;color:var(--strong);font-size:13px;overflow-wrap:anywhere}
 #updList{text-align:left;margin:0 0 12px;padding-left:20px;color:var(--soft);font-size:14px;line-height:1.45}#updList:empty{display:none}#bak,#updManual{margin-top:10px}
+#updBar{position:relative;height:44px;border-radius:9px;overflow:hidden;background:var(--btn);color:#fff}#updBar i{position:absolute;inset:0 auto 0 0;width:0;background:#047857;transition:width .5s ease-out}#updBar b{position:absolute;inset:0;display:grid;place-items:center;font-weight:600}
 dialog h3{margin:0 0 4px}dialog h3+small{margin-top:0}dialog label{margin-top:14px}.rule{display:flex;align-items:center;gap:10px;min-height:46px;padding:5px 0;margin:0;font-weight:400;border-bottom:1px solid var(--line)}.rule>span:not(.tag){flex:1;min-width:0;overflow-wrap:anywhere}.rule small{margin:2px 0 0}.rule .sw{flex:none;margin:0}.rule button{flex:none;padding:8px 13px}#wafList{margin:8px 0 14px}#wafErr,#wafOff{margin-top:14px}#wafTabs{grid-template-columns:2fr 3fr;margin:16px 0 14px}#wafTabs button{font-weight:600}#wafIn{scroll-margin-bottom:90px}
 .foot{position:sticky;bottom:-24px;display:flex;justify-content:center;gap:10px;margin:18px -24px -24px;padding:14px 24px;background:var(--card);border-top:1px solid var(--line)}.foot button{flex:1;max-width:240px;min-height:44px;margin:0;justify-content:center}
 dialog .part{border-top:1px solid var(--line);margin-top:20px;padding-top:18px}#bakOut p{margin:8px 0 0;overflow-wrap:anywhere}
@@ -111,7 +112,7 @@ h1 .logo{width:1.4em;height:1.4em;vertical-align:-.4em;margin-right:8px}
 </section>
 <footer class="card"><small id="ver">Niqob</small>
  <button type="button" id="upd" data-icon="refresh">Yangilanishni tekshirish</button>
- <div id="updInfo" hidden><p id="updText"></p><ul id="updList"></ul><div id="updNew"><button type="button" class="blue" id="updRun" data-icon="refresh">Panelni yangilash</button><div id="updManual"><code id="updCmd">cd ~/Niqob && git pull && bash update.sh</code><button type="button" class="blue" id="updCopy">Nusxalash</button></div></div></div>
+ <div id="updInfo" hidden><p id="updText"></p><ul id="updList"></ul><div id="updNew"><div id="updBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden><i></i><b></b></div><button type="button" class="blue" id="updRun" data-icon="refresh">Panelni yangilash</button><div id="updManual"><code id="updCmd">cd ~/Niqob && git pull && bash update.sh</code><button type="button" class="blue" id="updCopy">Nusxalash</button></div></div></div>
  <button type="button" id="bak" data-icon="download">Zaxira nusxa</button></footer></main><dialog id="dlg"><form id="certForm">
  <h3 id="dlgTitle"></h3><small>Faylni tanlang yoki matnini qo'lda qo'ying. Ikkalasi bo'lsa, matn ishlatiladi.</small>
  <label for="cert2">Sertifikat (.crt / .pem)</label><input type="file" id="cert2" accept=".crt,.pem,.cer"><textarea id="cert2t" rows="3" placeholder="-----BEGIN CERTIFICATE-----" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
@@ -532,14 +533,19 @@ $('upd').onclick=async()=>{$('upd').disabled=true;
  $('upd').disabled=false};
 $('updRun').onclick=async()=>{
  if(!confirm(tr("Panel hozir yangilansinmi? U bir necha soniya ochilmay turishi mumkin.")))return;
- const stop=(msg,manual=true)=>{$('updText').textContent=msg;$('updManual').hidden=!manual;updating=$('updRun').disabled=$('upd').disabled=$('lang').disabled=false};
+ const stop=(msg,manual=true)=>{$('updText').textContent=msg;$('updManual').hidden=!manual;$('updBar').hidden=true;$('updRun').hidden=updating=$('updRun').disabled=$('upd').disabled=$('lang').disabled=false};
  updating=$('updRun').disabled=$('upd').disabled=$('lang').disabled=true;
  try{await api('/api/update',{})}catch(e){return stop(trMsg(e.message))}
+ // Bosqich chegarasi serverdan keladi (1: yuklash, 2: o'rnatish, 3: bot qoidalari), uning ichida chiziq sekinlashib boradi
+ let at=0,step=1;const bar=p=>{at=p;$('updBar').firstChild.style.width=p+'%';$('updBar').lastChild.textContent=Math.round(p)+'%';$('updBar').setAttribute('aria-valuenow',Math.round(p))};
+ bar(0);$('updBar').hidden=false;$('updRun').hidden=true;
  $('updText').textContent=tr('Yangilanmoqda, sahifani yopmang…');
- for(let i=0;i<100;i++){
-  await new Promise(done=>setTimeout(done,3000));
+ for(const end=Date.now()+300000;Date.now()<end;){
+  const from=[0,0,30,70][step],to=[0,30,70,97][step];bar(Math.max(at,from)+(to-Math.max(at,from))*.12);
+  await new Promise(done=>setTimeout(done,1000));
   let s;try{s=await api('/api/update-state')}catch(_){continue}     // panel qayta ishga tushyapti
-  if(s.state==='ok')return location.reload();
+  if(s.state==='ok'){bar(100);await new Promise(done=>setTimeout(done,1200));return location.reload()}
+  step=Math.max(step,s.step||1);
   if(s.state==='back')return stop(tr("Yangi versiya ishga tushmadi, panel oldingisiga qaytdi. Keyinroq qayta urinib ko'ring."),false);
   if(s.state==='fail')return stop(tr("Yangilanmadi. Serverda shu buyruqni ishga tushiring:"));
  }

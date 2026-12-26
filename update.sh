@@ -8,6 +8,9 @@ bash "$SRC/rename.sh"
 APP=/opt/niqob
 CODE=(app.py stats.py index.html login.html get-anubis.py install-anubis.sh update-bots.py changes.json)
 
+# 1: download (written by the panel), 2: install and restart, 3: bot rules. The panel shows it as a progress bar
+step() { echo "$1" > "$APP/update.step"; }
+
 # Waits until the panel really answers. "systemctl is-active" alone is not enough:
 # a service that keeps crashing is "active" between its restarts.
 answers() {
@@ -45,6 +48,7 @@ OLD="$(mktemp -d)"; trap 'rm -rf "$OLD"' EXIT
 for f in "${CODE[@]}" commit src date; do
   if [ -f "$APP/$f" ]; then cp -a "$APP/$f" "$OLD/$f"; fi
 done
+step 2
 if ! put_new; then
   echo "The new version did not start:"
   journalctl -u niqob -n 15 --no-pager || true
@@ -56,6 +60,7 @@ fi
 
 # with Anubis installed, rebuild its rules so that rule changes reach this server
 if [ -f /etc/anubis/panel.env ]; then
+  step 3
   install -m 755 "$SRC/update-bots.py" /usr/local/sbin/niqob-bots
   /usr/local/sbin/niqob-bots || echo "Bot rules were NOT updated. Run again later: niqob-bots"
 fi
