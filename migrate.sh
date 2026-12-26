@@ -54,8 +54,7 @@ import)
   systemctl start niqob      # writes the Caddy config of every domain
   echo "Imported. The panel password is now the one from the old server."
   echo "Next: 1) open the panel and check the domains"
-  echo "      2) point the DNS A records to this server"
-  echo "      3) sudo systemctl restart caddy   (gets the certificates at once)"
+  echo "      2) point the DNS A records to this server; the panel then asks for the certificates itself"
   echo "Keep the old server running until the sites open through this one."
   ;;
 *)

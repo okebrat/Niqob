@@ -64,12 +64,12 @@ The **Guide** button in the panel shows these steps with ready-to-copy real visi
 
 Pick **HTTP · 80** or **HTTPS · 443**; choose **Other** to type a different port. Ports 443/8443 connect to the origin over HTTPS (its certificate is not verified), all others over HTTP. Uploads are limited to 100 MB per request.
 
-While you type the domain, the panel shows whether its DNS points to this server or to Cloudflare. Under `www redirect` choose the main address: **www → domain** or **domain → www** (use the second if your site lives on www). Add the domain without `www`; both names need a DNS record. It can be changed later on the domain row.
+While you type the domain, the panel shows whether its DNS points to this server or to Cloudflare, and warns about an AAAA record that points elsewhere (Let's Encrypt and IPv6 visitors would go there). Under `www redirect` choose the main address: **www → domain** or **domain → www** (use the second if your site lives on www). Add the domain without `www`; both names need a DNS record. It can be changed later on the domain row.
 
 ## Manage a domain
 - **Pause / Resume:** visitors get error 503 while paused. Nothing is deleted.
 - **IP / port:** change the origin when the site moves to another server. Statistics and certificate are kept.
-- **Reapply settings:** writes the domain's Caddy config again and reloads Caddy.
+- **Reapply settings:** writes the domain's Caddy config again and reloads Caddy. If the domain has no certificate yet, Caddy tries again at once.
 - **SSL, CF, WAF:** switch each on or off per domain. WAF needs SSL.
 - **www redirect:** off, www → domain or domain → www.
 - **HTTP/3:** on by default, needs SSL. Turn it off if providers limit HTTP/3 (UDP) and the site opens slowly or not at all. The panel then answers `Alt-Svc: clear`: browsers stop using HTTP/3, forget that it was offered, and the site works over HTTP/2. The server itself still accepts HTTP/3, so a direct test may show it. For a domain behind Cloudflare turn HTTP/3 off in Cloudflare.
@@ -109,14 +109,14 @@ The domain list shows how many days the certificate has left (yellow under 14 da
 
 Caddy obtains and renews certificates itself. If one is not issued, the list only says there is no certificate yet; the reason is in `journalctl -u caddy`.
 
-If the DNS is pointed late, Caddy keeps retrying for up to 30 days with growing pauses. To get the certificate at once (or after 30 days), run `sudo systemctl restart caddy`.
+If the DNS is pointed late, nothing needs to be done: the panel looks at the DNS every 2 minutes and makes Caddy try again as soon as the domain points to this server. `Reapply settings` on the domain row does the same by hand.
 
-**Own certificate:** when adding a domain, or later with the `Certificate` button, give the certificate, the CA chain (optional if the certificate file is already a full chain) and an unencrypted private key. Choose files or paste the PEM text; pasted text wins. Renew it manually. You can switch back to automatic SSL at any time.
+**Own certificate:** when adding a domain, or later with the `Certificate` button, give the certificate, the CA chain (optional if the certificate file is already a full chain) and an unencrypted private key. Choose files or paste the PEM text; pasted text wins. Renew it manually: upload the new one the same way, it is used at once. You can switch back to automatic SSL at any time.
 
 ## Monitoring
 Per domain: on/off and interval from 10 seconds to 1 hour (default 30 seconds). The panel asks the origin directly, not through the proxy.
 
-**Keyword** (optional, button on the domain row): monitoring also reads the home page and looks for this word. This catches a site that answers `200` but shows an error instead of its pages. The panel suggests a word from the page title and saves only a word that is on the page now. Reading stops as soon as the word is found, so a word from the title costs little traffic.
+**Keyword** (optional, button on the domain row): monitoring also reads the home page and looks for this word. This catches a site that answers `200` but shows an error instead of its pages. The panel suggests a word from the page title and saves only a word that is on the page now. Letter case and the style of quotes, apostrophes and dashes do not matter. Reading stops as soon as the word is found, so a word from the title costs little traffic.
 
 ## Telegram alerts
 1. Create a bot with @BotFather and send it /start.
@@ -129,7 +129,7 @@ You get a message:
 - daily, when your own certificate has under 14 days left;
 - daily, when an automatic certificate is not renewed in time (15 days left for a 90-day certificate), or when the domain points to this server but has had no valid certificate for an hour.
 
-If the server is behind NAT, add `SERVER_IP=...` for the DNS check.
+The DNS check uses the public IP entered in `public-panel.sh`. For a private panel behind NAT add `SERVER_IP=...` to `/etc/niqob.env`.
 
 ## Anubis (bot protection)
 Answer `y` to the Anubis question in `install.sh`: it downloads the latest release from the official GitHub repo and checks its SHA-256.
@@ -158,10 +158,10 @@ There is no automatic migration from the earlier Nginx version: install on a cle
 **In the panel** (`Backup` at the bottom):
 1. In the old panel press `Download`. The file holds the domains with their settings, your own certificates with private keys, and the Telegram settings. It is encrypted (AES-256) with the panel password. Statistics and the password itself are not included.
 2. On the new, clean server install the panel with any password (see Install; answer `y` to Anubis if you used WAF).
-3. In the new panel open `Backup`, choose the file, type the password of the **old** panel and press `Restore`.
-4. Point the DNS A records to the new server. Keep the old server running until the sites open through the new one.
+3. In the new panel open `Backup`, choose the file, type the password of the **old** panel and press `Restore`. In the same panel where the file was made, leave the password empty.
+4. Point the DNS A records to the new server. After restoring, the panel lists the names whose DNS does not point to it yet. Keep the old server running until the sites open through the new one.
 
-Domains that are already in the panel are not touched, so the same file also brings back a domain deleted by mistake. If Anubis is not installed, domains are added with WAF off. Automatic certificates are issued again after the DNS switch, so HTTPS may fail for a short time; `sudo systemctl restart caddy` requests them at once.
+Domains that are already in the panel are not touched, so the same file also brings back a domain deleted by mistake. If Anubis is not installed, domains are added with WAF off. Automatic certificates are issued again after the DNS switch, usually within minutes; until then HTTPS on the new server fails.
 
 The password of the new panel can be different: the old one is typed only once, when restoring, and changes nothing. Without the password the old panel had when the file was made, the file cannot be opened.
 
@@ -178,9 +178,9 @@ On the **new**, clean server install the panel (see Install; answer `y` to Anubi
 cd ~/Niqob && sudo bash migrate.sh import ~/niqob-backup.tar.gz
 ```
 
-Then point the DNS A records to the new server and run `sudo systemctl restart caddy`. Keep the old server running until the sites open through the new one.
+Then point the DNS A records to the new server. Keep the old server running until the sites open through the new one.
 
-Moved: domains and their settings, own certificates, panel password, Telegram and language. Not moved: statistics. Automatic certificates are issued again after the DNS switch, so HTTPS may fail for a short time. The archive holds passwords and private keys: keep it private. It also serves as a backup.
+Moved: domains and their settings, own certificates, panel password, Telegram and language. Not moved: statistics. Automatic certificates are issued again after the DNS switch, usually within minutes. The archive holds passwords and private keys: keep it private. It also serves as a backup.
 
 After the move, delete the archive on **both** servers:
 

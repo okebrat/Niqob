@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Domen proxy panel: Caddy reverse proxy (avtomatik SSL). Faqat standart kutubxona."""
 import base64, hashlib, hmac, html, http.client, ipaddress, json, os, re, secrets, shutil, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request, zlib
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -155,6 +156,12 @@ def track(name, state, word=""):
 def server_ip():
     if os.getenv("SERVER_IP"):
         return os.getenv("SERVER_IP")
+    try:        # public-panel.sh so'ragan ochiq IP: NAT ortida tarmoq kartasidagi IP boshqa bo'ladi
+        m = re.match(r"https://([0-9.]+):8443\b", (CONF_DIR / "00-admin.caddy").read_text())
+        if m:
+            return m[1]
+    except OSError:
+        pass
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("192.0.2.1", 9))             # paket yuborilmaydi
@@ -196,13 +203,21 @@ def dns_check(name):
         ips = sorted({i[4][0] for i in socket.getaddrinfo(name, 80, socket.AF_INET)})
     except OSError:
         ips = []
-    mine = server_ip()
-    try:
-        nets = [ipaddress.ip_network(x) for x in cf_ranges()]
-        behind = any(ipaddress.ip_address(i) in n for i in ips for n in nets)
-    except ValueError:
-        behind = False
+    mine, behind = server_ip(), False
+    if ips and ips != [mine]:
+        try:
+            nets = [ipaddress.ip_network(x) for x in cf_ranges()]
+            behind = any(ipaddress.ip_address(i) in n for i in ips for n in nets)
+        except ValueError:
+            pass
     return {"ips": ips, "server": mine, "ok": ips == [mine], "cloudflare": behind}
+
+def other_ipv6(host):
+    """Boshqa serverga qaragan AAAA yozuvlari: Let's Encrypt va IPv6'li mehmonlar avval o'sha yoqqa boradi."""
+    try:
+        return sorted({i[4][0] for i in socket.getaddrinfo(host, 80, socket.AF_INET6) if not is_own_ip(i[4][0])})
+    except (OSError, ValueError):
+        return []
 
 def covers(name, host):
     if not custom(name):
@@ -292,22 +307,42 @@ def live_cert(name, addr=("127.0.0.1", 443)):
     except (OSError, ValueError, KeyError):
         return None, None
 
-ssl_wait = {}             # domen -> avtomatik sertifikat yo'qligi keyingi safar qachon tekshiriladi
+ssl_wait = {}             # avtomatik sertifikati yo'q domen -> {"since", "next", "here", "asked"}
 ssl_told = {}             # domen -> oxirgi ogohlantirish vaqti
 
+def points_here(host, d):
+    """DNS shu serverga qaraganmi. Cloudflare rejimida haqiqiy manzil ko'rinmaydi, Cloudflare'ning o'zi ham hisob."""
+    dns = dns_check(host)
+    return bool(dns["ok"] or dns["cloudflare"] and d.get("cf"))
+
 def ssl_watch(name, d, until, life):
-    """Avtomatik SSL yangilanmasa yoki olinmasa, kuniga ko'pi bilan bir marta ogohlantiradi."""
-    now = time.monotonic()
+    """Avtomatik SSL yangilanmasa yoki olinmasa, kuniga ko'pi bilan bir marta ogohlantiradi.
+    True: Caddy sertifikat olishga darrov qayta urinishi kerak."""
+    now, again = time.monotonic(), False
     if until:
         ssl_wait.pop(name, None)
         # Caddy muddatning 1/3 qismi qolganda yangilaydi; 1/6 qolsa, demak yangilay olmayapti
         if until - time.time() >= life / 6:
             ssl_told.pop(name, None)
-            return
-    elif now < ssl_wait.setdefault(name, now + 3600):     # yangi domen yoki server qayta yongan: kutamiz
-        return
+            return False
+    else:
+        w = ssl_wait.setdefault(name, {"since": now, "next": now, "here": None, "asked": False})
+        if now < w["next"]:
+            return False
+        w["next"] = now + 120
+        here, before = points_here(main_host(name, d), d), w["here"]
+        w["here"] = here
+        if not here:                    # DNS hali bu serverga qaramagan: sertifikat bo'lmasligi tabiiy
+            w.update(since=now, asked=False)
+            return False
+        if before is False:             # DNS endigina keldi: Caddy'ning navbatdagi urinishi 6 soatgacha kechikishi mumkin
+            w["since"] = now
+        if before is False or not w["asked"] and now - w["since"] >= 600:
+            w["asked"] = again = True
+        if now - w["since"] < 3600:
+            return again
     if now - ssl_told.get(name, float("-inf")) < 86400:
-        return
+        return again
     if until:
         n = max(0, int((until - time.time()) // 86400))
         text = L(f"⚠️ Niqob: {name}: SSL avtomatik yangilanmayapti, {n} kun qoldi. Domen DNS'i shu serverga qaraganini tekshiring",
@@ -317,18 +352,27 @@ def ssl_watch(name, d, until, life):
                  f"⚠️ Niqob: {name}: SSL не подовжується автоматично, залишилося днів: {n}. Перевірте, що DNS домену вказує на цей сервер",
                  f"⚠️ Niqob: {name}: SSL не падаўжаецца аўтаматычна, засталося дзён: {n}. Праверце, што DNS дамена паказвае на гэты сервер")
     else:
-        ssl_wait[name] = now + 3600
-        dns = dns_check(main_host(name, d))
-        if not (dns["ok"] or dns["cloudflare"] and d.get("cf")):
-            return                                        # DNS hali bu serverga qaramagan: sertifikat bo'lmasligi tabiiy
-        text = L(f"⚠️ Niqob: {name}: SSL sertifikati olinmadi, sayt HTTPS orqali ochilmaydi. Sababi serverda: journalctl -u caddy",
-                 f"⚠️ Niqob: {name}: no SSL certificate, the site does not open over HTTPS. The reason is on the server: journalctl -u caddy",
-                 f"⚠️ Niqob: {name}: SSL-сертификат не получен, сайт не открывается по HTTPS. Причина на сервере: journalctl -u caddy",
-                 f"⚠️ Niqob: {name}: SSL сертификаты алынбады, сайт HTTPS арқылы ашылмайды. Себебі серверде: journalctl -u caddy",
-                 f"⚠️ Niqob: {name}: SSL-сертифікат не отримано, сайт не відкривається через HTTPS. Причина на сервері: journalctl -u caddy",
-                 f"⚠️ Niqob: {name}: SSL-сертыфікат не атрыманы, сайт не адкрываецца праз HTTPS. Прычына на серверы: journalctl -u caddy")
+        text = L(f"⚠️ Niqob: {name}: SSL sertifikati olinmadi, sayt HTTPS orqali ochilmaydi. ",
+                 f"⚠️ Niqob: {name}: no SSL certificate, the site does not open over HTTPS. ",
+                 f"⚠️ Niqob: {name}: SSL-сертификат не получен, сайт не открывается по HTTPS. ",
+                 f"⚠️ Niqob: {name}: SSL сертификаты алынбады, сайт HTTPS арқылы ашылмайды. ",
+                 f"⚠️ Niqob: {name}: SSL-сертифікат не отримано, сайт не відкривається через HTTPS. ",
+                 f"⚠️ Niqob: {name}: SSL-сертыфікат не атрыманы, сайт не адкрываецца праз HTTPS. ")
+        v6 = [] if d.get("cf") else other_ipv6(main_host(name, d))
+        if v6:
+            text += L(f"AAAA (IPv6) yozuvi boshqa serverga qaragan ({v6[0]}), uni o'chiring",
+                      f"The AAAA (IPv6) record points to another server ({v6[0]}), delete it",
+                      f"Запись AAAA (IPv6) указывает на другой сервер ({v6[0]}), удалите её",
+                      f"AAAA (IPv6) жазбасы басқа серверге бағытталған ({v6[0]}), оны өшіріңіз",
+                      f"Запис AAAA (IPv6) вказує на інший сервер ({v6[0]}), видаліть його",
+                      f"Запіс AAAA (IPv6) паказвае на іншы сервер ({v6[0]}), выдаліце яго")
+        else:
+            text += L("Sababi serverda: journalctl -u caddy", "The reason is on the server: journalctl -u caddy",
+                      "Причина на сервере: journalctl -u caddy", "Себебі серверде: journalctl -u caddy",
+                      "Причина на сервері: journalctl -u caddy", "Прычына на серверы: journalctl -u caddy")
     if notify(text):
         ssl_told[name] = now
+    return again
 
 def ssl_days(name, d):
     """Qolgan kunlar. None: hali tekshirilmagan, -1: sertifikat yo'q yoki yaroqsiz."""
@@ -337,22 +381,35 @@ def ssl_days(name, d):
     until = certs[name][1]
     return -1 if until is None else max(-1, int((until - time.time()) // 86400))
 
+ssl_retry = {"want": False, "last": float("-inf")}
+
+def cert_pass():
+    for name, d in list(domains.items()):
+        if not d["ssl"]:
+            forget_cert(name)
+            continue
+        at, until = certs.get(name, (float("-inf"), None))
+        if time.monotonic() - at < (3600 if until else 30):          # yangi domenda tez-tez, keyin soatda bir
+            continue
+        until, life = (None, None) if DRY else live_cert(main_host(name, d))
+        certs[name] = (time.monotonic(), until)
+        try:
+            if not DRY and not custom(name) and ssl_watch(name, d, until, life):     # o'z sertifikatlarini expiry_loop kuzatadi
+                ssl_retry["want"] = True
+        except Exception as e:
+            print("SSL kuzatuvi xatosi:", e, file=sys.stderr)
+    # hamma kutayotgan domen uchun bitta yangilash; Let's Encrypt chekloviga urilmaslik uchun 30 daqiqada ko'pi bilan bir marta
+    if ssl_retry["want"] and time.monotonic() - ssl_retry["last"] >= 1800:
+        ssl_retry.update(want=False, last=time.monotonic())
+        with lock:
+            reload_caddy()
+
 def cert_loop():
     while True:
-        for name, d in list(domains.items()):
-            if not d["ssl"]:
-                forget_cert(name)
-                continue
-            at, until = certs.get(name, (float("-inf"), None))
-            if time.monotonic() - at < (3600 if until else 30):      # yangi domenda tez-tez, keyin soatda bir
-                continue
-            until, life = (None, None) if DRY else live_cert(main_host(name, d))
-            certs[name] = (time.monotonic(), until)
-            try:
-                if not DRY and not custom(name):                     # o'z sertifikatlarini expiry_loop kuzatadi
-                    ssl_watch(name, d, until, life)
-            except Exception as e:
-                print("SSL kuzatuvi xatosi:", e, file=sys.stderr)
+        try:
+            cert_pass()
+        except Exception as e:
+            print("Sertifikat tekshiruvi xatosi:", e, file=sys.stderr)
         time.sleep(5)
 
 def anubis_up():
@@ -395,12 +452,17 @@ def cf_fetch():
         raise ValueError("empty list")
     return out
 
+cf_pause = [float("-inf")]
+
 def cf_ranges(refresh=False):
     """Cloudflare IP ro'yxati (rasmiy manbadan, faylda saqlanadi)."""
     if refresh or not CF_FILE.exists():
+        if not refresh and time.monotonic() < cf_pause[0]:      # Cloudflare yopiq tarmoqda har safar kutib qolmasin
+            raise ValueError("Cloudflare IP ro'yxati olinmadi")
         try:
             CF_FILE.write_text("\n".join(cf_fetch()))
         except Exception:
+            cf_pause[0] = time.monotonic() + 3600
             if not CF_FILE.exists():
                 raise ValueError("Cloudflare IP ro'yxati olinmadi")
     return CF_FILE.read_text().split()
@@ -411,7 +473,7 @@ def is_own_ip(ip):
     """Panel o'ziga proksi qilsa, so'rov cheksiz aylanadi (502)."""
     addr = ipaddress.ip_address(ip)
     addr = getattr(addr, "ipv4_mapped", None) or addr
-    if addr.is_loopback or addr.is_unspecified:
+    if addr.is_loopback or addr.is_unspecified or str(addr) == server_ip():
         return True
     try:    # faqat shu serverga tegishli manzilga bind qilib bo'ladi
         with socket.socket(socket.AF_INET6 if addr.version == 6 else socket.AF_INET) as s:
@@ -478,7 +540,8 @@ def render(name, d):
 
 def reload_caddy():
     run("caddy", "validate", "--config", CADDYFILE, "--adapter", "caddyfile")
-    run("caddy", "reload", "--config", CADDYFILE, "--adapter", "caddyfile")
+    # --force: matn o'zgarmasa ham Caddy yangilangan sertifikat fayllarini o'qiydi va SSL olishga darrov qayta urinadi
+    run("caddy", "reload", "--config", CADDYFILE, "--adapter", "caddyfile", "--force")
 
 def write_confs(texts):
     """{domen: config} ni yozib, Caddy'ni bir marta yangilaydi; qabul qilmasa eskisiga qaytaradi. None -> o'chirish."""
@@ -561,7 +624,7 @@ def home(name, d, done):
     for hop in range(4):
         c = connect(d, host)
         try:
-            c.request("GET", path, headers={"Host": host, "User-Agent": "Mozilla/5.0 (compatible; Niqob monitoring)",
+            c.request("GET", path, headers={**as_proxy(d, host), "User-Agent": "Mozilla/5.0 (compatible; Niqob monitoring)",
                                             "Accept": "text/html,*/*;q=0.8", "Accept-Encoding": "gzip"})
             r = c.getresponse()
             ms = ms or max(1, int((time.time() - start) * 1000))
@@ -575,9 +638,16 @@ def home(name, d, done):
         finally:
             c.close()
 
+def as_proxy(d, host):
+    """Caddy qo'shadigan headerlar: ularsiz ba'zi saytlar HTTPS'ga cheksiz yo'naltiradi va tekshiruv yolg'on signal beradi."""
+    return {"Host": host, "X-Forwarded-Host": host, "X-Forwarded-Proto": "https" if d["ssl"] else "http"}
+
+# telefon klaviaturasi ' o'rniga ’ yozadi, saytda esa ʻ yoki ` bo'lishi mumkin: hammasi bir xil hisoblanadi
+SAME = str.maketrans({**dict.fromkeys("‘’‛ʻʼʹ`´′", "'"), **dict.fromkeys("“”„«»″", '"'), **dict.fromkeys("‐‑‒–—−", "-")})
+
 def flat(text):
-    """Solishtirish uchun: HTML belgilari ochilgan, bo'shliqlar bir xil, kichik harfda."""
-    return " ".join(html.unescape(text).split()).casefold()
+    """Solishtirish uchun: HTML belgilari ochilgan, bo'shliq, tirnoq va tirelar bir xil, kichik harfda."""
+    return " ".join(html.unescape(text).translate(SAME).split()).casefold()
 
 def check(name, d):
     word, start = d.get("word"), time.time()
@@ -590,8 +660,9 @@ def check(name, d):
             if code < 500 and not has(text):
                 state.update(online=False, word=False)
         else:
-            c = connect(d, main_host(name, d))
-            c.request("HEAD", "/", headers={"Host": main_host(name, d)})
+            host = main_host(name, d)
+            c = connect(d, host)
+            c.request("HEAD", "/", headers=as_proxy(d, host))
             code = c.getresponse().status
             c.close()
             state = {"online": code < 500, "ms": int((time.time() - start) * 1000)}
@@ -887,6 +958,7 @@ def action(body):
 # Zaxira fayli: MAGIC + salt + AES-256 (openssl) + HMAC. Kalitlar panel parolidan scrypt bilan olinadi.
 MAGIC = b"NIQOB1\n"
 BAD_FILE, BAD_PASSWORD = "Bu Niqob zaxira fayli emas", "Parol noto'g'ri yoki fayl buzilgan"
+BAD_OWN = "Fayl boshqa parol bilan olingan yoki buzilgan. Fayl olingan panelning parolini yozing"
 backups = {}              # yuklab olish havolasi: id -> (tugash vaqti, fayl)
 
 def file_keys(password, salt):
@@ -930,7 +1002,7 @@ def make_backup():
         out[name] = dict(d)
         if custom(name):
             out[name].update(cert=(CERTS / name / "fullchain.pem").read_text(), key=(CERTS / name / "privkey.pem").read_text())
-    blob = seal(zlib.compress(json.dumps({"domains": out, "telegram": tg_load()}).encode()), PASSWORD)
+    blob = seal(zlib.compress(json.dumps({"ip": server_ip(), "domains": out, "telegram": tg_load()}).encode()), PASSWORD)
     now = time.time()
     for k in [k for k, (until, _) in backups.items() if until < now] + list(backups)[:-2]:
         backups.pop(k, None)
@@ -960,13 +1032,18 @@ def restore(body):
         blob = base64.b64decode(str(body.get("file") or ""), validate=True)
     except ValueError:
         raise ValueError(BAD_FILE)
-    raw = unseal(blob, str(body.get("password") or ""))
+    password = str(body.get("password") or "").strip()      # bo'sh: fayl shu panelning o'zida olingan
+    try:
+        raw = unseal(blob, password or PASSWORD)
+    except ValueError as e:
+        raise ValueError(BAD_OWN if str(e) == BAD_PASSWORD and not password else str(e))
     try:
         box = json.loads(zlib.decompressobj().decompress(raw, 64 * 1024 * 1024))
         items = list(box["domains"].items())
     except (zlib.error, ValueError, KeyError, TypeError, AttributeError):
         raise ValueError(BAD_FILE)
     out = {"added": [], "skipped": [], "nowaf": [], "failed": [], "telegram": False, "ip": server_ip()}
+    out["moved"] = box.get("ip") != out["ip"]           # fayl boshqa serverda olingan
     taken = set(domains) | {f"www.{n}" for n, x in domains.items() if x.get("www")}
     waf, new, texts = anubis_up(), {}, {}
     if any(isinstance(d, dict) and d.get("cf") for _, d in items):
@@ -997,7 +1074,8 @@ def restore(body):
         except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
             failed(name, e)
     try:
-        write_confs(texts)
+        if texts:
+            write_confs(texts)
     except Exception:                   # bitta domen sabab hammasi rad etilmasin
         for name, text in texts.items():
             try:
@@ -1017,6 +1095,19 @@ def restore(body):
             tg_write({"token": token, "chat": chat})
             out["telegram"] = True
     return out
+
+def need_dns(names, moved):
+    """Tiklangan domenlarning DNS'i hali bu serverga qaramagan nomlari. Cloudflare haqiqiy manzilni ko'rsatmaydi:
+    server almashgan bo'lsa, uni ham eslatamiz."""
+    hosts = [h for n in names for h in ([n, f"www.{n}"] if domains.get(n, {}).get("www") else [n])]
+    def fine(host):
+        dns = dns_check(host)
+        return dns["ok"] or dns["cloudflare"] and not moved
+    pool = ThreadPoolExecutor(16)
+    jobs = {h: pool.submit(fine, h) for h in hosts}
+    wait(jobs.values(), timeout=10)
+    pool.shutdown(wait=False, cancel_futures=True)
+    return [h for h, j in jobs.items() if not (j.done() and not j.cancelled() and not j.exception() and j.result())]
 
 class Handler(BaseHTTPRequestHandler):
     def send(self, code, data, ctype="application/json", cookie=None, filename=None):
@@ -1082,7 +1173,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/dns?"):
             name = urllib.parse.parse_qs(self.path.split("?", 1)[1]).get("domain", [""])[0].strip().lower()
             try:
-                self.send(200, dns_check(name))
+                dns = dns_check(name)
+                self.send(200, {**dns, "ipv6": [] if dns["cloudflare"] else other_ipv6(name)})
             except ValueError as e:
                 self.send(400, {"error": str(e)})
         elif self.path.startswith("/api/stats?"):
@@ -1161,6 +1253,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/restore":
                 with lock:
                     result = restore(body)
+                result["dns"] = need_dns(result["added"], result.pop("moved"))
                 return self.send(200, result)
             if self.path == "/api/anubis":
                 if not DRY:
