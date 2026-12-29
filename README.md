@@ -157,7 +157,7 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 - Blocked: AI training crawlers (GPTBot, ClaudeBot, CCBot, Bytespider and others; the `WAF` window lists every bot by name).
 - Allowed after an IP check: Google, PageSpeed, Bing, Yandex, DuckDuckGo, Apple and AI search (ChatGPT, Claude, Perplexity). For Google, Bing, Yandex and Apple an address that is not in the list is also checked by DNS. A program that only calls itself one of these bots gets the Anubis page.
 - Allowed by name only (can be faked): link previews (Telegram, WhatsApp, Facebook, X, LinkedIn, VK, Odnoklassniki, Discord, Slack, Viber). The `WAF` window marks such bots. DuckDuckGo, Claude and Perplexity are marked too while their IP list cannot be downloaded.
-- Not checked: programs that call themselves neither a browser nor one of these bots, for example `curl` or `python-requests`.
+- Not checked: programs that call themselves neither a browser nor one of these bots, for example `curl` or `python-requests` (the switch `Block scripts and scrapers` below refuses them).
 
 **Your own rules:** the `WAF` button above the domain list. Every bot above has a switch: on = passes without the check, off = blocked (check-host: off = gets the check). On the second tab, `Your rules`, you can let something of your own through (`Allow`), for example a payment system, a mobile app or an API:
 - **IP** address or range: the most reliable way;
