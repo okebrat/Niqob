@@ -22,13 +22,18 @@ SMALL = re.compile(r"internet|\bnet\b|network|communicat|connect|provider|online
 # In these countries a mistake hits most visitors of our users: only networks checked by hand
 CAREFUL = set("UZ KZ KG TJ TM RU BY UA AZ AM GE MD".split())
 CHECKED = {210079, 48287, 39494, 211183, 42632, 213520, 43647, 199274, 207713, 56864, 25455, 51264, 204427, 197165, 203284, 43773, 211642, 204576,
-           211830, 198953, 201119, 197765}
+           211830, 198953, 201119, 197765, 41745, 50053, 205431, 207513, 49276, 202984, 44820, 207619}
 # Big networks, also checked by hand: hosting companies that carry traffic of others too
 BIG = {30058, 40065, 13768, 13767, 398465, 979, 62874, 20278, 984, 29222, 906, 138915, 138195, 932, 53356, 397423, 18229, 62610, 18186, 150436, 33425,
        15703, 199610, 50624, 61098, 38719, 26464, 15817, 205275, 202779, 59437, 31673, 20860, 9370,
        54600, 7684, 9371, 139341, 14492, 131921, 16371, 396986, 7296, 59371, 149981, 215540, 14135, 15598, 48854, 17378}
+# Hosting, VPN and proxy sellers that the data calls providers or ordinary companies
+MISLABELED = {200017, 214208, 212384, 212335, 211373, 211440, 212609, 212669, 211415, 213476, 211439, 198566, 209043, 206264, 215607, 3258, 9312, 43641, 209604,
+              206804, 212336, 213122, 132335, 210538, 399629, 199967, 211381, 215197, 45382, 214504, 47521, 49879, 215691, 56504, 59787, 205733, 215749, 203810,
+              50520, 207758, 394738, 61251, 201924, 214790, 49870, 204785, 42846, 200239, 209711, 207279, 218391}
 # Hosting companies that the rules above miss: Linode, Google Cloud and others
 IN = {63949, 396982, 4785, 6698, 9123, 23724, 35048, 43180, 50340, 58461, 135061, 137409, 149020, 197450, 197695, 198610, 210976, 399804}
+BY_HAND = IN | BIG | CHECKED | MISLABELED
 
 # Providers of people that must never be in the list, and clouds that must be: if not, the data or the rules are broken
 OPEN = (8193, 34718, 41202, 31203, 12389, 8402, 8359, 31133, 12958, 9198, 21299, 29355, 6697, 25106, 42772, 6849, 15895, 13188, 24722, 8449, 29049, 8926,
@@ -112,13 +117,13 @@ def main(blocks, vpn, *options):
             control[asn] = v4
         name, kind, role = f"{m.get('handle') or ''} {m.get('description') or ''}", m.get("category"), m.get("networkRole")
         cloudy = KEY.search(name) and not PROVIDER.search(name)
-        good = asn in IN | BIG | CHECKED or not PEOPLE.search(name) and asn not in OUT and (
+        good = asn in BY_HAND or not PEOPLE.search(name) and asn not in OUT and (
             asn in known and kind != "isp" or
             kind == "hosting" and role in ("stub", "content_network", "access_provider") and cloudy or
             m.get("countryCode") not in CAREFUL and not PROVIDER.search(name) and (
                 kind == "hosting" and role == "stub" and not SMALL.search(name) or
                 kind != "isp" and share(v4, other) >= 0.8))
-        if good and "--all" not in options and asn not in IN | BIG | CHECKED:
+        if good and "--all" not in options and asn not in BY_HAND:
             part, total = covered(v4, before)
             if part < 0.5 and total > (8192 if m.get("countryCode") in CAREFUL else 262144):
                 print(f"New and big, left out until checked by hand: AS{asn} {name}, {m.get('countryCode')}, {total} addresses")
