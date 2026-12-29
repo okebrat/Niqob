@@ -9,6 +9,7 @@ ENV = Path(os.getenv("ANUBIS_ENV", "/etc/anubis/panel.env"))
 CHOICE = Path(os.getenv("RULES_PATH", "/opt/niqob/waf.json"))     # written by the panel ("WAF" button)
 DOMAINS = Path(os.getenv("DOMAINS_PATH", "/opt/niqob/domains.json"))
 HOSTING = Path(os.getenv("HOSTING_PATH", "/opt/niqob/hosting.txt"))  # networks of hosting companies, made by tools/hosting-list.py
+HOSTING_URL = os.getenv("HOSTING_URL", "https://api.github.com/repos/okebrat/Niqob/contents/hosting.txt")   # rebuilt every month
 G = "https://developers.google.com/static/crawling/ipranges/common-crawlers.json"
 
 # name, User-Agent, official IP lists
@@ -83,12 +84,41 @@ def choice():
         print(f"{CHOICE}: {e}, default rules are used", file=sys.stderr)
         return {}, [], [], set()
 
+def networks(text):
+    nets = [ipaddress.ip_network(n) for n in text.splitlines() if n and n[0] != "#"]
+    if len(nets) < 1000:
+        raise ValueError("too short")
+    return nets
+
+def refresh_hosting():
+    """Once a week takes the fresh list, without waiting for a panel update. A damaged or strange one is not accepted."""
+    try:
+        if abs(time.time() - HOSTING.stat().st_mtime) < 6 * 86400:
+            return
+        have = networks(HOSTING.read_text())
+    except (OSError, ValueError):
+        have = None
+    try:
+        req = urllib.request.Request(HOSTING_URL, headers={"User-Agent": "niqob/1.0", "Accept": "application/vnd.github.raw+json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            text = r.read(10_000_000).decode()
+        nets = networks(text)
+        size = lambda x: sum(n.num_addresses for n in x if n.version == 4)
+        if any(n.prefixlen < (8 if n.version == 4 else 19) for n in nets) or size(nets) > 2 ** 30:
+            raise ValueError("too wide")
+        if have and not (0.5 < len(nets) / len(have) < 2 and 0.5 < size(nets) / size(have) < 2):
+            raise ValueError("differs too much from the present one")
+        tmp = HOSTING.with_suffix(".new")
+        tmp.write_text(text)
+        os.replace(tmp, HOSTING)
+        print("Hosting networks:", len(nets), "ranges" if nets != have else "ranges, unchanged")
+    except Exception as e:
+        print(f"{HOSTING_URL}: {e}, the present list of hosting networks stays", file=sys.stderr)
+
 def hosting(old):
     """Networks of hosting companies and clouds, where servers live."""
     try:
-        nets = [str(ipaddress.ip_network(n)) for n in HOSTING.read_text().splitlines() if n and n[0] != "#"]
-        if len(nets) < 1000:
-            raise ValueError("too short")
+        nets = [str(n) for n in networks(HOSTING.read_text())]
     except (OSError, ValueError) as e:
         nets = old.get("deny-hosting")
         print(f"{HOSTING}: {e}, " + ("the previous list stays" if nets else "hosting networks are NOT blocked"), file=sys.stderr)
@@ -185,6 +215,8 @@ def build(fetch=ranges):
     return {"bots": bots}, failed
 
 def main():
+    if "hosting" in choice()[3]:
+        refresh_hosting()
     policy, failed = build()
     if failed:      # never apply partial rules that could block bots: keep the old ones
         sys.exit("Could not download IP lists, nothing changed:\n" + "\n".join(failed))

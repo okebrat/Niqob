@@ -1,0 +1,34 @@
+# Rebuilds hosting.txt (the list for the WAF switch "Block server and hosting networks") every month
+name: Hosting networks
+on:
+  schedule:
+    - cron: "17 3 2 * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/hosting-list.py, .github/workflows/hosting.yml]
+permissions:
+  contents: write
+concurrency: hosting
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Build, check and save
+        run: |
+          set -eu
+          gh auth setup-git
+          git clone -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" repo
+          git clone -q --depth 1 https://github.com/ipverse/as-ip-blocks blocks
+          git clone -q --depth 1 https://github.com/X4BNet/lists_vpn vpn
+          cd repo
+          python3 tools/hosting-list.py ../blocks ../vpn
+          if git diff --quiet hosting.txt; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Hosting networks: monthly refresh" hosting.txt
+          git pull -q --rebase
+          git push -q

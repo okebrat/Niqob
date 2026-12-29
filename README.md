@@ -176,7 +176,7 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 
 No list stops everything: a bot that runs a real browser on a home or mobile address looks like a person.
 
-The list is the file `hosting.txt`, it is refreshed with panel updates (`tools/hosting-list.py` builds it from open data).
+The list is the file `hosting.txt`. GitHub rebuilds it from open data every month (`tools/hosting-list.py`), and while the switch is on the server downloads it once a week, without a panel update. A damaged or strange list is not accepted, the present one stays.
 
 The rules apply to every domain with WAF on. They are stored in `/opt/niqob/waf.json`, survive updates and go into the backup. Saving restarts Anubis: sites with WAF may return error 502 for a few seconds. If Anubis does not start with the new rules, the old ones are put back.
 

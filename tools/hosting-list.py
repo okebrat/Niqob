@@ -3,8 +3,10 @@
   git clone --depth 1 https://github.com/ipverse/as-ip-blocks      (networks and their kinds, CC0)
   git clone --depth 1 https://github.com/X4BNet/lists_vpn          (a second opinion: which networks are hosting, MIT)
   python3 tools/hosting-list.py as-ip-blocks lists_vpn
-A missed server is not a disaster, a blocked provider is: when in doubt, a network is left out."""
-import datetime, ipaddress, json, re, sys
+A missed server is not a disaster, a blocked provider is: when in doubt, a network is left out.
+GitHub does this every month (.github/workflows/hosting.yml) with nobody looking, so then big new networks are left out
+and a strange result is not saved. After a check by hand add --all."""
+import bisect, datetime, ipaddress, json, re, sys
 from pathlib import Path
 
 KEY = re.compile(r"\bhost(?!el)|hosting|host\b|\bservers?\b|cloud|\bvps|\bvds|data[ -]?cent|\bidc\b|dedicat|\bcolo(cation|\b)|\brack(space|\b)|bare ?metal", re.I)
@@ -28,6 +30,26 @@ BIG = {30058, 40065, 13768, 13767, 398465, 979, 62874, 20278, 984, 29222, 906, 1
 # Hosting companies that the rules above miss: Linode, Google Cloud and others
 IN = {63949, 396982, 4785, 6698, 9123, 23724, 35048, 43180, 50340, 58461, 135061, 137409, 149020, 197450, 197695, 198610, 210976, 399804}
 
+# Providers of people that must never be in the list, and clouds that must be: if not, the data or the rules are broken
+OPEN = (8193, 34718, 41202, 31203, 12389, 8402, 8359, 31133, 12958, 9198, 21299, 29355, 6697, 25106, 42772, 6849, 15895, 13188, 24722, 8449, 29049, 8926,
+        16010, 13335, 36183, 15169, 13238, 47764, 62041, 714, 7922, 3320, 3215, 9121, 16135, 3209, 55836, 9498, 4134, 4837, 9808, 2516, 17676, 4766,
+        3352, 3269, 2856, 6167, 7018, 21928, 20115, 1221, 27699, 8151, 5384, 25019, 5617)
+MUST = (16509, 14618, 396982, 8075, 24940, 16276, 14061, 51167, 20473, 63949, 31898, 9123, 198610, 49505, 200350, 47583, 9009, 45102, 132203)
+
+def spans(nets):
+    return sorted((int(n.network_address), int(n.broadcast_address)) for n in nets if n.version == 4)
+
+def covered(prefixes, taken):
+    """Which part of the addresses is in the list, and how many addresses there are."""
+    total = inside = 0
+    for a, b in spans(map(ipaddress.ip_network, prefixes)):
+        total += b - a + 1
+        i = max(bisect.bisect_right(taken, (a, 1 << 32)) - 1, 0)
+        while i < len(taken) and taken[i][0] <= b:
+            inside += max(0, min(b, taken[i][1]) - max(a, taken[i][0]) + 1)
+            i += 1
+    return inside / total if total else 0, total
+
 def share(prefixes, other):
     """Which part of the addresses the second list also calls hosting."""
     total = both = 0
@@ -38,8 +60,10 @@ def share(prefixes, other):
             both += n.num_addresses
     return both / total if total else 0
 
-def main(blocks, vpn):
-    other = {}
+def main(blocks, vpn, *options):
+    target = Path(__file__).resolve().parent.parent / "hosting.txt"
+    old = [ipaddress.ip_network(n) for n in target.read_text().splitlines() if n[0] != "#"]
+    before, control, other = spans(old), {}, {}
     for line in (Path(vpn) / "output/datacenter/ipv4.txt").read_text().splitlines():
         if line[:1].isdigit():
             n = ipaddress.ip_network(line.strip())
@@ -49,6 +73,9 @@ def main(blocks, vpn):
     for f in Path(blocks).glob("as/*/aggregated.json"):
         d = json.loads(f.read_text())
         asn, m = d["asn"], d["metadata"]
+        v4 = d["prefixes"].get("ipv4") or []
+        if asn in OPEN or asn in MUST:
+            control[asn] = v4
         name, kind, role = f"{m.get('handle') or ''} {m.get('description') or ''}", m.get("category"), m.get("networkRole")
         cloudy = KEY.search(name) and not PROVIDER.search(name)
         good = asn in IN | BIG | CHECKED or not PEOPLE.search(name) and asn not in OUT and (
@@ -56,17 +83,28 @@ def main(blocks, vpn):
             kind == "hosting" and role in ("stub", "content_network", "access_provider") and cloudy or
             m.get("countryCode") not in CAREFUL and not PROVIDER.search(name) and (
                 kind == "hosting" and role == "stub" and not SMALL.search(name) or
-                kind != "isp" and share(d["prefixes"].get("ipv4") or [], other) >= 0.8))
+                kind != "isp" and share(v4, other) >= 0.8))
+        if good and "--all" not in options:
+            part, total = covered(v4, before)
+            if part < 0.5 and total > (8192 if m.get("countryCode") in CAREFUL else 262144):
+                print(f"New and big, left out until checked by hand: AS{asn} {name}, {m.get('countryCode')}, {total} addresses")
+                continue
         if good:
             count += 1
             nets += [ipaddress.ip_network(n) for v in d["prefixes"].values() for n in v or []]
     out = [n for v in (4, 6) for n in ipaddress.collapse_addresses(x for x in nets if x.version == v)]
     if count < 1000 or any(n.prefixlen < (8 if n.version == 4 else 19) for n in out):
         sys.exit(f"Looks wrong: {count} networks, {[str(n) for n in out if n.prefixlen < 8]}")
-    target = Path(__file__).resolve().parent.parent / "hosting.txt"
+    now = spans(out)
+    wrong = [f"AS{a}" for a in OPEN if covered(control[a], now)[0] > 0.1] + [f"no AS{a}" for a in MUST if covered(control[a], now)[0] < 0.9]
+    size, was = (sum(b - a + 1 for a, b in x) for x in (now, before))
+    if wrong or not 0.8 < size / was < 1.25 and "--all" not in options:
+        sys.exit(f"Looks wrong, not saved: {wrong}, {was} addresses became {size}")
+    if out == old:
+        return print("Nothing changed")
     target.write_text(f"# {datetime.date.today():%d.%m.%Y}: {count} hosting companies and clouds. Data: github.com/ipverse/as-ip-blocks (CC0), "
                       "github.com/X4BNet/lists_vpn (MIT)\n" + "".join(f"{n}\n" for n in out))
     print(count, "networks,", len(out), "ranges,", target.stat().st_size // 1024, "KB")
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:])
