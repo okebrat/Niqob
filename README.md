@@ -38,12 +38,13 @@ CPU, RAM and disk figures are estimates, not measured. All traffic passes throug
 ## Install (clean Ubuntu/Debian VPS, ports 80, 443 and 8443 open)
 1. As root, run:
 
-```
-apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.git && cd Niqob && bash install.sh
-```
+   ```
+   apt update && apt install -y git && git clone https://github.com/okebrat/Niqob.git && cd Niqob && bash install.sh
+   ```
 
    During installation you are asked to make up a **panel password**: at least 12 characters, letters and digits only. Nothing is shown while you type, that is normal. Remember it.
    Every other question can be skipped with Enter: no SSL email, English Telegram messages, no Anubis, panel open at port 8443, detected server IP.
+
 2. Open `https://SERVER_IP:8443` (login `admin`, the password you chose). Forgot it? See [Change the password](#change-the-password).
 
 ## Panel access
@@ -77,7 +78,7 @@ While you type the domain, the panel shows whether its DNS points to this server
 - **IP / port:** change the origin when the site moves to another server. Statistics and certificate are kept.
 - **Reapply settings:** writes the domain's Caddy config again and reloads Caddy. If the domain has no certificate yet, Caddy tries again at once.
 - **SSL, Cloudflare, WAF:** switch each on or off per domain. WAF needs SSL.
-- **www redirect:** off, www → domain or domain → www.
+- **www redirect:** off, `www → domain` or `domain → www`.
 - **Domain redirect:** sends everyone who opens this domain to a new one and keeps the page address: `old.com/page?x=1` → `new.com/page?x=1` (301). The panel first checks that the new domain opens and does not send visitors back to the old one. The site settings are kept, so it can be turned off at any time; browsers remember the redirect for up to an hour. While it is on, WAF and monitoring do nothing. The www name goes to the new domain too: if its DNS also points to this server, the panel turns `www redirect` on by itself (within 5 minutes). A domain that has no site can be added right away as a redirect: turn on `Redirect to another domain` in the form, no origin IP is needed.
 - **HTTP/3:** on by default, needs SSL. Turn it off if providers limit HTTP/3 (UDP) and the site opens slowly or not at all. The panel then answers `Alt-Svc: clear`: browsers stop using HTTP/3, forget that it was offered, and the site works over HTTP/2. The server itself still accepts HTTP/3, so a direct test may show it. For a domain behind Cloudflare turn HTTP/3 off in Cloudflare.
 - **Delete:** removes the config, statistics, logs and uploaded certificate. **First point the DNS A record back to the site server**, otherwise the site stops opening.
