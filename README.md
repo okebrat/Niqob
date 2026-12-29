@@ -170,7 +170,7 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 - Many VPNs run on hosting, so part of the visitors with a VPN is blocked too. Bots on home or mobile addresses are not stopped.
 - Payment systems, uptime monitors and other services that call your site from their servers must be added to `Your rules` → `Allow`.
 
-**Block programs that are not browsers** (the second switch, off by default): Anubis checks only visitors that call themselves a browser, so curl, Python, download programs and scripts pass freely. With this switch they are refused from any address. Search bots, link previews, video and audio files and the site servers still pass. RSS readers, mobile apps, payment systems and monitors need a permission.
+**Block scripts and scrapers** (the second switch, off by default): Anubis checks only visitors that call themselves a browser, so curl, Python, download programs and scripts pass freely. With this switch they are refused from any address. Search bots, link previews, video and audio files and the site servers still pass. RSS readers, mobile apps, payment systems and monitors need a permission.
 
 **Your own bans:** `Your rules` → `Block`: an IP address, a network (`203.0.113.0/24`) or a bot name (`SemrushBot`). A permission is stronger than a ban of a wider network.
 
