@@ -45,7 +45,7 @@ WAF_FILE = DATA.parent / "waf.json"          # paneldagi "WAF" oynasi; update-bo
 # bot -> standart holati (True: tekshiruvsiz o'tadi). Nomlar update-bots.py dagi bilan bir xil
 BOTS = {"google": True, "bing": True, "yandex": True, "duckduckgo": True, "apple": True, "pagespeed": True,
         "ai-search": True, "social": True, "ai-training": False, "check-host": False}
-BOT_GROUP = {"oai-search": "ai-search", "chatgpt-user": "ai-search", "claude": "ai-search", "perplexity": "ai-search", "social-preview": "social"}
+BOT_GROUP = {"google-special": "google", "oai-search": "ai-search", "chatgpt-user": "ai-search", "claude": "ai-search", "perplexity": "ai-search", "social-preview": "social"}
 fails = {}       # parol taxmin qilishga qarshi: ip -> [urinishlar, blok tugash vaqti]
 alerts = {}      # domen -> {"fails": n, "down": bool}
 monitor = {}
@@ -448,8 +448,8 @@ BROWSERS = ("mozilla/5.0 (windows nt 10.0; win64; x64) applewebkit/537.36 (khtml
             "mozilla/5.0 (macintosh; intel mac os x 10_15_7) mozilla/5.0 (x11; linux x86_64; rv:140.0) gecko/20100101 firefox/140.0 "
             "mozilla/5.0 (linux; android 15; k) mozilla/5.0 (compatible; opera")
 
-def waf_entry(kind, value):
-    """O'z ruxsatini tekshiradi va bir xil ko'rinishga keltiradi."""
+def waf_entry(kind, value, deny=False):
+    """O'z ruxsatini (yoki taqiqini) tekshiradi va bir xil ko'rinishga keltiradi."""
     value = " ".join(str(value or "").split())
     if kind == "ip":
         try:
@@ -459,7 +459,7 @@ def waf_entry(kind, value):
         if net.prefixlen < (8 if net.version == 4 else 16):
             raise ValueError(f"IP oraliq juda keng: {value[:60]}")
         value = str(net.network_address if net.num_addresses == 1 else net)
-    elif kind == "path":
+    elif kind == "path" and not deny:
         if "://" in value:
             value = urllib.parse.urlsplit(value).path
         elif not value.startswith("/") and bare(value.split("/", 1)[0].lower()) in {bare(n) for n in domains}:
@@ -473,7 +473,8 @@ def waf_entry(kind, value):
         if not 3 <= len(value) <= 100:
             raise ValueError("Bot nomi 3-100 belgi bo'lsin")
         if value.lower() in BROWSERS:
-            raise ValueError(f"Bu nom oddiy brauzerlarda ham bor, himoya ochilib qoladi: {value}")
+            raise ValueError(f"Bu nom oddiy brauzerlarda ham bor, hamma mehmon to'siladi: {value}" if deny else
+                             f"Bu nom oddiy brauzerlarda ham bor, himoya ochilib qoladi: {value}")
     else:
         raise ValueError("Noma'lum amal")
     return {"type": kind, "value": value}
@@ -483,7 +484,8 @@ def waf_rules():
         saved = json.loads(WAF_FILE.read_text())
     except (OSError, ValueError):
         saved = {}
-    return {"bots": {**BOTS, **{k: v for k, v in saved.get("bots", {}).items() if k in BOTS}}, "allow": saved.get("allow", []), "hosting": saved.get("hosting") is True}
+    return {"bots": {**BOTS, **{k: v for k, v in saved.get("bots", {}).items() if k in BOTS}}, "allow": saved.get("allow", []), "deny": saved.get("deny", []),
+            "hosting": saved.get("hosting") is True, "programs": saved.get("programs") is True}
 
 def waf_named():
     """Faqat nomiga qarab o'tkaziladigan botlar: IP ro'yxati umuman yo'q yoki shu serverga hali yuklanmagan."""
@@ -500,16 +502,19 @@ def waf_named():
 
 def waf_parse(body):
     """Kelgan sozlama -> faylga yoziladigan ko'rinish (standartdan farq qilganlari)."""
-    bots, rows = body.get("bots"), body.get("allow")
-    if not isinstance(bots, dict) or not isinstance(rows, list) or len(rows) > 100:
+    bots, lists = body.get("bots"), {"allow": body.get("allow"), "deny": body.get("deny") or []}
+    if not isinstance(bots, dict) or any(not isinstance(rows, list) or len(rows) > 100 for rows in lists.values()):
         raise ValueError("So'rov noto'g'ri")
-    allow = []
-    for r in rows:
-        r = waf_entry(r.get("type"), r.get("value")) if isinstance(r, dict) else None
-        if r and r not in allow:
-            allow.append(r)
-    return {"bots": {k: bool(bots[k]) for k in BOTS if k in bots and bool(bots[k]) != BOTS[k]}, "allow": allow,
-            **({"hosting": True} if body.get("hosting") is True else {})}
+    own = {"allow": [], "deny": []}
+    for k, rows in lists.items():
+        for r in rows:
+            r = waf_entry(r.get("type"), r.get("value"), k == "deny") if isinstance(r, dict) else None
+            if r and k == "deny" and r in own["allow"]:
+                raise ValueError(f"Ruxsatda ham, taqiqda ham bor: {r['value']}")
+            if r and r not in own[k]:
+                own[k].append(r)
+    return {"bots": {k: bool(bots[k]) for k in BOTS if k in bots and bool(bots[k]) != BOTS[k]}, "allow": own["allow"],
+            **({"deny": own["deny"]} if own["deny"] else {}), **{k: True for k in ("hosting", "programs") if body.get(k) is True}}
 
 def waf_write(data):
     tmp = WAF_FILE.with_suffix(".tmp")
@@ -1425,8 +1430,9 @@ def restore(body):
     return out
 
 def waf_origins():
-    """Server va hosting tarmoqlari to'silgan bo'lsa, sayt turgan yangi server ruxsatlarga qo'shiladi (uning cron'i saytni ochadi)."""
-    if waf_rules()["hosting"] and anubis_up():
+    """Serverlar yoki dasturlar to'silgan bo'lsa, sayt turgan yangi server ruxsatlarga qo'shiladi (uning cron'i saytni ochadi)."""
+    rules = waf_rules()
+    if (rules["hosting"] or rules["programs"]) and anubis_up():
         threading.Thread(target=waf_later, daemon=True).start()
 
 def waf_later():

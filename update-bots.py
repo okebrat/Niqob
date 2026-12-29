@@ -42,7 +42,7 @@ BY_NAME = [("social-preview", r"facebookexternalhit|Twitterbot|LinkedInBot|Whats
 CLOUDFLARE = ["https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6"]
 
 # one switch in the panel for all of these
-GROUP = {"oai-search": "ai-search", "chatgpt-user": "ai-search", "claude": "ai-search", "perplexity": "ai-search", "social-preview": "social"}
+GROUP = {"google-special": "google", "oai-search": "ai-search", "chatgpt-user": "ai-search", "claude": "ai-search", "perplexity": "ai-search", "social-preview": "social"}
 
 # AI training crawlers: blocked by default (AI search bots are not affected)
 AI_TRAINING = (r"(?i)GPTBot|ClaudeBot|Claude-Web|anthropic-ai|CCBot|Bytespider|TikTokSpider|Amazonbot|meta-externalagent|meta-externalfetcher|FacebookBot"
@@ -55,6 +55,12 @@ AI_TRAINING = (r"(?i)GPTBot|ClaudeBot|Claude-Web|anthropic-ai|CCBot|Bytespider|T
 STATIC = r"(?i)^(/[^/.]+)*/[^/]+\.(css|js|mjs|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|eot)$"
 # DataLife Engine serves its JS through this script
 DLE_MIN = r"^/engine/classes/min/index\.php$"
+# With "programs" blocked: players of phones and TVs fetch video without calling themselves a browser
+# (a folder may be called film.mp4, but not index.php: that would open pages)
+MEDIA = r"(?i)^(/[^/.]*(\.([^/.p][^/.]*|p([^/.h][^/.]*)?))*)*/[^/]+\.(m3u8|mpd|ts|m4s|mp4|m4v|mkv|webm|mov|avi|mp3|m4a|aac|ogg|flac|vtt|srt|ass|apk|pdf|torrent)$"
+# and these robots of Google (ads, feeds) have no "Mozilla" in their names
+GOOGLE_MORE = ("google-special", r"AdsBot-Google|Mediapartners-Google|APIs-Google|FeedFetcher-Google|Google-Site-Verification|Google-Safety",
+               ["https://developers.google.com/static/crawling/ipranges/special-crawlers.json"])
 
 def ranges(url):
     req = urllib.request.Request(url, headers={"User-Agent": "niqob/1.0"})
@@ -67,19 +73,18 @@ def ranges(url):
     return sorted(out)      # stable order, so that unchanged lists compare equal
 
 def choice():
-    """Switches and own permissions from the panel: {"bots": {id: bool}, "allow": [{"type", "value"}], "hosting": bool}."""
+    """Choice made in the panel: {"bots": {id: bool}, "allow": [{"type", "value"}], "deny": [...], "hosting": bool, "programs": bool}."""
     try:
         c = json.loads(CHOICE.read_text())
-        return dict(c.get("bots") or {}), list(c.get("allow") or []), c.get("hosting") is True
+        return dict(c.get("bots") or {}), list(c.get("allow") or []), list(c.get("deny") or []), {k for k in ("hosting", "programs") if c.get(k) is True}
     except FileNotFoundError:
-        return {}, [], False
+        return {}, [], [], set()
     except (OSError, ValueError, TypeError, AttributeError) as e:
         print(f"{CHOICE}: {e}, default rules are used", file=sys.stderr)
-        return {}, [], False
+        return {}, [], [], set()
 
 def hosting(old):
-    """Blocks servers: networks of hosting companies and clouds. Goes after the search bots, which also live there.
-    The site servers call their own sites (cron, imports), so they are let through."""
+    """Networks of hosting companies and clouds, where servers live."""
     try:
         nets = [str(ipaddress.ip_network(n)) for n in HOSTING.read_text().splitlines() if n and n[0] != "#"]
         if len(nets) < 1000:
@@ -87,8 +92,10 @@ def hosting(old):
     except (OSError, ValueError) as e:
         nets = old.get("deny-hosting")
         print(f"{HOSTING}: {e}, " + ("the previous list stays" if nets else "hosting networks are NOT blocked"), file=sys.stderr)
-        if not nets:
-            return []
+    return [{"name": "deny-hosting", "remote_addresses": nets, "action": "DENY"}] if nets else []
+
+def site_servers():
+    """The site servers call their own sites (cron, imports), so they are let through."""
     own = set()
     try:
         for d in json.loads(DOMAINS.read_text()).values():
@@ -98,22 +105,21 @@ def hosting(old):
                 pass        # a name instead of an address
     except (OSError, ValueError, AttributeError) as e:
         print(f"{DOMAINS}: {e}", file=sys.stderr)
-    return ([{"name": "site-servers", "remote_addresses": sorted(own), "action": "ALLOW"}] if own else []) + \
-        [{"name": "deny-hosting", "remote_addresses": nets, "action": "DENY"}]
+    return [{"name": "site-servers", "remote_addresses": sorted(own), "action": "ALLOW"}] if own else []
 
-def own(allow):
-    """Own permissions. A path covers itself and everything below it; ".." never matches,
+def own(rows, action="ALLOW", name="own"):
+    """Own permissions and bans. A path covers itself and everything below it; ".." never matches,
     so /api/../index.php cannot be used to reach the site without the check."""
     out, nets = [], []
-    for i, a in enumerate(allow, 1):
+    for i, a in enumerate(rows, 1):
         kind, value = a["type"], a["value"]
         if kind == "ip":
             nets.append(str(ipaddress.ip_network(value, strict=False)))
         elif kind == "path":
-            out.append({"name": f"own-path-{i}", "path_regex": f"^{re.escape(value.rstrip('/'))}(/(\\.?[^.])*\\.?)?$", "action": "ALLOW"})
+            out.append({"name": f"{name}-path-{i}", "path_regex": f"^{re.escape(value.rstrip('/'))}(/(\\.?[^.])*\\.?)?$", "action": action})
         elif kind == "agent":
-            out.append({"name": f"own-agent-{i}", "user_agent_regex": f"(?i){re.escape(value)}", "action": "ALLOW"})
-    return ([{"name": "own-ip", "remote_addresses": nets, "action": "ALLOW"}] if nets else []) + out
+            out.append({"name": f"{name}-agent-{i}", "user_agent_regex": f"(?i){re.escape(value)}", "action": action})
+    return ([{"name": f"{name}-ip", "remote_addresses": nets, "action": action}] if nets else []) + out
 
 def known():
     """IP lists that are in use now: a list that cannot be downloaded today stays as it was."""
@@ -123,8 +129,8 @@ def known():
         return {}
 
 def build(fetch=ranges):
-    on, allow, block = choice()
-    bots, failed, old = [{"import": "(data)/common/keep-internet-working.yaml"}] + own(allow), [], known()
+    on, allow, deny, block = choice()
+    bots, failed, old = [{"import": "(data)/common/keep-internet-working.yaml"}] + own(allow) + own(deny, "DENY", "ban"), [], known()
     def rule(name, ua, **more):
         if on.get(GROUP.get(name, name), True):
             return {"name": f"allow-{name}", "user_agent_regex": ua, "action": "ALLOW", **more}
@@ -134,7 +140,7 @@ def build(fetch=ranges):
     bots.append({"name": "allow-static", "path_regex": STATIC, "action": "ALLOW"})
     bots.append({"name": "allow-dle-min", "path_regex": DLE_MIN, "action": "ALLOW"})
     checked, fakes = [], []
-    for name, ua, urls in VERIFIED:
+    for name, ua, urls in VERIFIED + ([GOOGLE_MORE] if "programs" in block else []):
         if not on.get(GROUP.get(name, name), True):
             bots.append(rule(name, ua))
             continue
@@ -168,11 +174,14 @@ def build(fetch=ranges):
         fakes = [{"name": "fake-bots", "user_agent_regex": fake, "action": "CHALLENGE"}]
     social = [rule(n, ua) for n, ua in BY_NAME]
     checkhost = {"name": "check-host", "user_agent_regex": "CheckHost", "action": "ALLOW" if on.get("check-host") else "CHALLENGE"}
-    servers = hosting(old) if block else []
-    # link previews also come from the cloud; a fake Googlebot from there is blocked, not only checked
-    bots += social + [checkhost] + servers + fakes if servers else fakes + social
-    bots += [{"import": "(data)/bots/_deny-pathological.yaml"}] + ([] if servers else [checkhost])
+    if block:       # link previews also come from the cloud; a fake Googlebot from there is blocked, not only checked
+        bots += social + [checkhost] + site_servers() + (hosting(old) if "hosting" in block else []) + fakes
+    else:
+        bots += fakes + social
+    bots += [{"import": "(data)/bots/_deny-pathological.yaml"}] + ([] if block else [checkhost])
     bots += [{"name": "browsers", "user_agent_regex": "Mozilla|Opera", "action": "CHALLENGE"}]
+    if "programs" in block:
+        bots += [{"name": "allow-media", "path_regex": MEDIA, "action": "ALLOW"}, {"name": "deny-programs", "path_regex": "^/", "action": "DENY"}]
     return {"bots": bots}, failed
 
 def main():

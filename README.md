@@ -159,16 +159,22 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 - Allowed by name only (can be faked): link previews (Telegram, WhatsApp, Facebook, X, LinkedIn, VK, Odnoklassniki, Discord, Slack, Viber). The `WAF` window marks such bots. DuckDuckGo, Claude and Perplexity are marked too while their IP list cannot be downloaded.
 - Not checked: programs that call themselves neither a browser nor one of these bots, for example `curl` or `python-requests`.
 
-**Your own rules:** the `WAF` button above the domain list. Every bot above has a switch: on = passes without the check, off = blocked (check-host: off = gets the check). On the second tab, `Your permissions`, you can let something of your own through, for example a payment system, a mobile app or an API:
+**Your own rules:** the `WAF` button above the domain list. Every bot above has a switch: on = passes without the check, off = blocked (check-host: off = gets the check). On the second tab, `Your rules`, you can let something of your own through (`Allow`), for example a payment system, a mobile app or an API:
 - **IP** address or range: the most reliable way;
 - **Page**: `/api/` lets through every page that begins with this address;
 - **Bot name**: a part of the User-Agent. It is easy to fake, so prefer the IP.
 
-**Block server and hosting networks** (a switch at the top of the same window, off by default): bots and browsers that run on rented servers get the Anubis refusal page, even if they look like an ordinary Chrome. This covers about 2,800 hosting companies and clouds (AWS, Google Cloud, Azure, Hetzner, OVH, DigitalOcean, Timeweb, Selectel and others).
-- Still allowed: the search bots and link previews that are on, `Your permissions`, and the servers where your sites are (their cron jobs open the site by its address).
+**Block server and hosting networks** (the first switch in the same window, off by default): bots and browsers that run on rented servers get the Anubis refusal page, even if they look like an ordinary Chrome. This covers about 7,000 hosting companies and clouds (AWS, Google Cloud, Azure, Hetzner, OVH, DigitalOcean, Timeweb, Selectel and others).
+- Still allowed: the search bots and link previews that are on, everything in `Your rules` → `Allow`, and the servers where your sites are (their cron jobs open the site by its address).
 - Not in the list, because people use them: internet providers, Cloudflare WARP, Apple Private Relay, Opera Mini.
 - Many VPNs run on hosting, so part of the visitors with a VPN is blocked too. Bots on home or mobile addresses are not stopped.
-- Payment systems, uptime monitors and other services that call your site from their servers must be added to `Your permissions`.
+- Payment systems, uptime monitors and other services that call your site from their servers must be added to `Your rules` → `Allow`.
+
+**Block programs that are not browsers** (the second switch, off by default): Anubis checks only visitors that call themselves a browser, so curl, Python, download programs and scripts pass freely. With this switch they are refused from any address. Search bots, link previews, video and audio files and the site servers still pass. RSS readers, mobile apps, payment systems and monitors need a permission.
+
+**Your own bans:** `Your rules` → `Block`: an IP address, a network (`203.0.113.0/24`) or a bot name (`SemrushBot`). A permission is stronger than a ban of a wider network.
+
+No list stops everything: a bot that runs a real browser on a home or mobile address looks like a person.
 
 The list is the file `hosting.txt`, it is refreshed with panel updates (`tools/hosting-list.py` builds it from open data).
 
