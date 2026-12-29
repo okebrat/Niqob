@@ -157,6 +157,7 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 - Not checked: CSS, JS, images, fonts (and the DataLife Engine script `/engine/classes/min/index.php`), so pages never load unstyled.
 - Blocked: AI training crawlers (GPTBot, ClaudeBot, CCBot, Bytespider and others; the `WAF` window lists every bot by name).
 - Allowed after an IP check: Google, PageSpeed, Bing, Yandex, DuckDuckGo, Apple and AI search (ChatGPT, Claude, Perplexity). For Google, Bing, Yandex and Apple an address that is not in the list is also checked by DNS. A program that only calls itself one of these bots gets the Anubis page.
+- Optional, off by default: Google ads bots (AdSense, Google Ads) and Baidu. When on, they pass after an IP or DNS check. When off, they are checked like any visitor.
 - Allowed by name only (can be faked): link previews (Telegram, WhatsApp, Facebook, X, LinkedIn, VK, Odnoklassniki, Discord, Slack, Viber). The `WAF` window marks such bots. DuckDuckGo, Claude and Perplexity are marked too while their IP list cannot be downloaded.
 - Not checked: programs that call themselves neither a browser nor one of these bots, for example `curl` or `python-requests` (the switch `Block scripts and scrapers` below refuses them).
 
@@ -164,7 +165,7 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 
 *Sample data.*
 
-**Your own rules:** the `WAF` button above the domain list. Every bot above has a switch: on = passes without the check, off = blocked (check-host: off = gets the check). On the second tab, `Your rules`, you can let something of your own through (`Allow`), for example a payment system, a mobile app or an API:
+**Your own rules:** the `WAF` button above the domain list. Every bot above has a switch: on = passes without the check, off = blocked (the optional ones and check-host: off = checked like any visitor). On the second tab, `Your rules`, you can let something of your own through (`Allow`), for example a payment system, a mobile app or an API:
 - **IP** address or range: the most reliable way;
 - **Page**: `/api/` lets through every page that begins with this address;
 - **Bot name**: a part of the User-Agent. It is easy to fake, so prefer the IP.
@@ -175,7 +176,7 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 - Many VPNs run on hosting, so part of the visitors with a VPN is blocked too. Bots on home or mobile addresses are not stopped.
 - Payment systems, uptime monitors and other services that call your site from their servers must be added to `Your rules` → `Allow`.
 
-**Block scripts and scrapers** (the second switch, off by default): Anubis checks only visitors that call themselves a browser, so curl, Python, download programs and scripts pass freely. With this switch they are refused from any address. Search bots, link previews, video and audio files and the site servers still pass. RSS readers, mobile apps, payment systems and monitors need a permission.
+**Block scripts and scrapers** (the second switch, off by default): Anubis checks only visitors that call themselves a browser, so curl, Python, download programs and scripts pass freely. With this switch they are refused from any address. Search bots, link previews, video and audio files and the site servers still pass. If you use AdSense or Google Ads, turn on the Google ads bots too. RSS readers, mobile apps, payment systems and monitors need a permission.
 
 **Block visits through a VPN** (the third switch, off by default): refuses known VPN services, Cloudflare WARP, Apple Private Relay and Opera VPN. Real people use them too, on an iPhone sometimes without knowing it, so turn it on only if you need it. No list knows every VPN: small ones and those with home addresses still pass.
 

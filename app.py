@@ -44,7 +44,7 @@ POLICY = Path(os.getenv("POLICY_PATH", "/etc/anubis/panel-policy.yaml"))
 WAF_FILE = DATA.parent / "waf.json"          # paneldagi "WAF" oynasi; update-bots.py shundan qoida tuzadi
 # bot -> standart holati (True: tekshiruvsiz o'tadi). Nomlar update-bots.py dagi bilan bir xil
 BOTS = {"google": True, "bing": True, "yandex": True, "duckduckgo": True, "apple": True, "pagespeed": True,
-        "ai-search": True, "social": True, "ai-training": False, "check-host": False}
+        "ai-search": True, "social": True, "ai-training": False, "google-ads": False, "baidu": False, "check-host": False}
 BOT_GROUP = {"google-special": "google", "oai-search": "ai-search", "chatgpt-user": "ai-search", "claude": "ai-search", "perplexity": "ai-search", "social-preview": "social"}
 fails = {}       # parol taxmin qilishga qarshi: ip -> [urinishlar, blok tugash vaqti]
 alerts = {}      # domen -> {"fails": n, "down": bool}

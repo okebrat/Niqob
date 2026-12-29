@@ -15,7 +15,7 @@ G = "https://developers.google.com/static/crawling/ipranges/common-crawlers.json
 
 # name, User-Agent, official IP lists
 VERIFIED = [
-    ("google", r"Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google", [G]),
+    ("google", r"Googlebot|Google-InspectionTool|GoogleOther|Storebot-Google|Google-Site-Verification", [G]),
     ("pagespeed", r"Chrome-Lighthouse|PageSpeed", ["https://www.gstatic.com/ipranges/goog.json"]),
     ("bing", r"bingbot", ["https://www.bing.com/toolbox/bingbot.json"]),
     ("oai-search", r"OAI-SearchBot", ["https://openai.com/searchbot.json"]),
@@ -26,18 +26,25 @@ VERIFIED = [
     ("claude", r"Claude-User|Claude-SearchBot", ["https://claude.com/crawling/bots.json"]),
     ("perplexity", r"PerplexityBot|Perplexity-User", ["https://www.perplexity.com/perplexitybot.json", "https://www.perplexity.com/perplexity-user.json"]),
 ]
+# Off by default. While off there is no rule for them: they are checked like any visitor
+OPTIONAL = [
+    ("google-ads", r"AdsBot-Google|Mediapartners-Google", ["https://developers.google.com/static/crawling/ipranges/special-crawlers.json"]),
+    ("baidu", r"Baiduspider", []),          # publishes no list, only the names of its addresses
+]
 # Without a list these are never let through; the others are recognised by name until their list can be downloaded
 STRICT = {"google", "pagespeed", "bing", "oai-search", "chatgpt-user"}
 # Yandex has no list of its robots, only of its networks: https://yandex.ru/ips. The rest is checked by DNS
 YANDEX = """5.45.192.0/18 5.255.192.0/18 37.9.64.0/18 37.140.128.0/18 77.88.0.0/18 84.252.160.0/19 87.250.224.0/19 90.156.176.0/20
 92.255.112.0/20 93.158.128.0/18 95.108.128.0/17 141.8.128.0/18 178.154.128.0/18 185.32.187.0/24 213.180.192.0/19 2a02:6b8::/29""".split()
+NETWORKS = {"yandex": YANDEX}
 # A bot with an address that is not in its list may still be real: its IP must have a name in this domain,
 # and that name must lead back to the same IP
-DNS = {"google": "(googlebot|google)[.]com", "bing": "search[.]msn[.]com", "yandex": "yandex[.](ru|com|net)", "apple": "applebot[.]apple[.]com"}
-# These two rely on DNS (Apple's list is not complete). If DNS does not work on this server, the name is trusted,
+DNS = {"google": "(googlebot|google)[.]com", "google-ads": "google[.]com", "bing": "search[.]msn[.]com", "yandex": "yandex[.](ru|com|net)",
+       "apple": "applebot[.]apple[.]com", "baidu": "baidu[.](com|jp)"}
+# These rely on DNS (Apple's list is not complete). If DNS does not work on this server, the name is trusted,
 # otherwise real robots would get the check page and could drop the site from search. The two domains are chosen by
 # the request only to keep Anubis from remembering the first answer forever
-DNS_DOWN = {"yandex": ("yandex.com", "yandex.ru"), "apple": ("apple.com", "icloud.com")}
+DNS_DOWN = {"yandex": ("yandex.com", "yandex.ru"), "apple": ("apple.com", "icloud.com"), "baidu": ("baidu.com", "www.baidu.com")}
 # Matched by name only (no IP check, can be spoofed)
 BY_NAME = [("social-preview", r"facebookexternalhit|Twitterbot|LinkedInBot|WhatsApp|TelegramBot|vkShare|OdklBot|Discordbot|Slackbot|Slack-ImgProxy|^Viber")]
 # A domain behind Cloudflare without the Cloudflare mode: every visitor has a Cloudflare address, so only the name is left
@@ -60,8 +67,8 @@ DLE_MIN = r"^/engine/classes/min/index\.php$"
 # With "programs" blocked: players of phones and TVs fetch video without calling themselves a browser
 # (a folder may be called film.mp4, but not index.php: that would open pages)
 MEDIA = r"(?i)^(/[^/.]*(\.([^/.p][^/.]*|p([^/.h][^/.]*)?))*)*/[^/]+\.(m3u8|mpd|ts|m4s|mp4|m4v|mkv|webm|mov|avi|mp3|m4a|aac|ogg|flac|vtt|srt|ass|apk|pdf|torrent)$"
-# and these robots of Google (ads, feeds) have no "Mozilla" in their names
-GOOGLE_MORE = ("google-special", r"AdsBot-Google|Mediapartners-Google|APIs-Google|FeedFetcher-Google|Google-Site-Verification|Google-Safety",
+# and these robots of Google (feeds, webhooks, malware checks) have no "Mozilla" in their names
+GOOGLE_MORE = ("google-special", r"APIs-Google|FeedFetcher-Google|Google-Safety",
                ["https://developers.google.com/static/crawling/ipranges/special-crawlers.json"])
 
 def ranges(url):
@@ -173,12 +180,12 @@ def build(fetch=ranges):
     bots.append({"name": "allow-static", "path_regex": STATIC, "action": "ALLOW"})
     bots.append({"name": "allow-dle-min", "path_regex": DLE_MIN, "action": "ALLOW"})
     checked, fakes = [], []
-    for name, ua, urls in VERIFIED + ([GOOGLE_MORE] if "programs" in block else []):
+    for name, ua, urls in VERIFIED + [o for o in OPTIONAL if on.get(o[0]) is True] + ([GOOGLE_MORE] if "programs" in block else []):
         if not on.get(GROUP.get(name, name), True):
             bots.append(rule(name, ua))
             continue
         try:
-            nets = sorted({n for u in urls for n in fetch(u)}) or YANDEX
+            nets = sorted({n for u in urls for n in fetch(u)}) or NETWORKS.get(name, [])
         except Exception as e:
             nets = old.get(f"allow-{name}")
             if nets is None and name in STRICT:
@@ -189,7 +196,8 @@ def build(fetch=ranges):
             bots.append(rule(name, ua))
             continue
         checked.append(ua)
-        bots.append(rule(name, ua, remote_addresses=nets))
+        if nets:
+            bots.append(rule(name, ua, remote_addresses=nets))
         if name in DNS:
             bots.append({**rule(name, ua, expression=f'verifyFCrDNS(remoteAddress, "[.]{DNS[name]}$")'), "name": f"allow-{name}-dns"})
         if name in DNS_DOWN:
