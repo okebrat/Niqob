@@ -164,6 +164,14 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 - **Page**: `/api/` lets through every page that begins with this address;
 - **Bot name**: a part of the User-Agent. It is easy to fake, so prefer the IP.
 
+**Block server and hosting networks** (a switch at the top of the same window, off by default): bots and browsers that run on rented servers get the Anubis refusal page, even if they look like an ordinary Chrome. This covers about 2,800 hosting companies and clouds (AWS, Google Cloud, Azure, Hetzner, OVH, DigitalOcean, Timeweb, Selectel and others).
+- Still allowed: the search bots and link previews that are on, `Your permissions`, and the servers where your sites are (their cron jobs open the site by its address).
+- Not in the list, because people use them: internet providers, Cloudflare WARP, Apple Private Relay, Opera Mini.
+- Many VPNs run on hosting, so part of the visitors with a VPN is blocked too. Bots on home or mobile addresses are not stopped.
+- Payment systems, uptime monitors and other services that call your site from their servers must be added to `Your permissions`.
+
+The list is the file `hosting.txt`, it is refreshed with panel updates (`tools/hosting-list.py` builds it from open data).
+
 The rules apply to every domain with WAF on. They are stored in `/opt/niqob/waf.json`, survive updates and go into the backup. Saving restarts Anubis: sites with WAF may return error 502 for a few seconds. If Anubis does not start with the new rules, the old ones are put back.
 
 Behind Cloudflare, enable Cloudflare mode. Without it every visitor has a Cloudflare address, so bots are recognised by name only.

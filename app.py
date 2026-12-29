@@ -483,7 +483,7 @@ def waf_rules():
         saved = json.loads(WAF_FILE.read_text())
     except (OSError, ValueError):
         saved = {}
-    return {"bots": {**BOTS, **{k: v for k, v in saved.get("bots", {}).items() if k in BOTS}}, "allow": saved.get("allow", [])}
+    return {"bots": {**BOTS, **{k: v for k, v in saved.get("bots", {}).items() if k in BOTS}}, "allow": saved.get("allow", []), "hosting": saved.get("hosting") is True}
 
 def waf_named():
     """Faqat nomiga qarab o'tkaziladigan botlar: IP ro'yxati umuman yo'q yoki shu serverga hali yuklanmagan."""
@@ -508,7 +508,8 @@ def waf_parse(body):
         r = waf_entry(r.get("type"), r.get("value")) if isinstance(r, dict) else None
         if r and r not in allow:
             allow.append(r)
-    return {"bots": {k: bool(bots[k]) for k in BOTS if k in bots and bool(bots[k]) != BOTS[k]}, "allow": allow}
+    return {"bots": {k: bool(bots[k]) for k in BOTS if k in bots and bool(bots[k]) != BOTS[k]}, "allow": allow,
+            **({"hosting": True} if body.get("hosting") is True else {})}
 
 def waf_write(data):
     tmp = WAF_FILE.with_suffix(".tmp")
@@ -520,7 +521,7 @@ def waf_apply():
     if DRY:
         return
     p = subprocess.run([sys.executable, "-I", str(BASE / "update-bots.py")], capture_output=True, text=True, timeout=180,
-                       env={**os.environ, "RULES_PATH": str(WAF_FILE)})
+                       env={**os.environ, "RULES_PATH": str(WAF_FILE), "DOMAINS_PATH": str(DATA)})
     if p.returncode:
         print("WAF qoidalari:", (p.stderr or p.stdout).strip()[-1500:], file=sys.stderr)
         raise ValueError("Qoidalar saqlanmadi, eskilari ishlayapti. Sababi serverda: journalctl -u niqob")
@@ -1175,6 +1176,7 @@ def add(body):
     if watched(d):
         threading.Thread(target=check, args=(name, d)).start()
     threading.Thread(target=www_pass, daemon=True).start()
+    waf_origins()
 
 def action(body):
     name, act = body.get("domain"), body.get("action")
@@ -1270,6 +1272,8 @@ def action(body):
     else:
         raise ValueError("Noma'lum amal")
     save()
+    if act == "edit":
+        waf_origins()
 
 # Zaxira fayli: MAGIC + salt + AES-256 (openssl) + HMAC. Kalitlar panel parolidan scrypt bilan olinadi.
 MAGIC = b"NIQOB1\n"
@@ -1416,7 +1420,14 @@ def restore(body):
                 threading.Thread(target=waf_later, daemon=True).start()
         except ValueError as e:
             print("WAF qoidalari:", e, file=sys.stderr)
+    if new and not out["rules"]:
+        waf_origins()
     return out
+
+def waf_origins():
+    """Server va hosting tarmoqlari to'silgan bo'lsa, sayt turgan yangi server ruxsatlarga qo'shiladi (uning cron'i saytni ochadi)."""
+    if waf_rules()["hosting"] and anubis_up():
+        threading.Thread(target=waf_later, daemon=True).start()
 
 def waf_later():
     try:

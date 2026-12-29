@@ -7,6 +7,8 @@ from pathlib import Path
 POLICY = Path(os.getenv("POLICY_PATH", "/etc/anubis/panel-policy.yaml"))
 ENV = Path(os.getenv("ANUBIS_ENV", "/etc/anubis/panel.env"))
 CHOICE = Path(os.getenv("RULES_PATH", "/opt/niqob/waf.json"))     # written by the panel ("WAF" button)
+DOMAINS = Path(os.getenv("DOMAINS_PATH", "/opt/niqob/domains.json"))
+HOSTING = Path(os.getenv("HOSTING_PATH", "/opt/niqob/hosting.txt"))  # networks of hosting companies, made by tools/hosting-list.py
 G = "https://developers.google.com/static/crawling/ipranges/common-crawlers.json"
 
 # name, User-Agent, official IP lists
@@ -65,15 +67,39 @@ def ranges(url):
     return sorted(out)      # stable order, so that unchanged lists compare equal
 
 def choice():
-    """Switches and own permissions from the panel: {"bots": {id: bool}, "allow": [{"type", "value"}]}."""
+    """Switches and own permissions from the panel: {"bots": {id: bool}, "allow": [{"type", "value"}], "hosting": bool}."""
     try:
         c = json.loads(CHOICE.read_text())
-        return dict(c.get("bots") or {}), list(c.get("allow") or [])
+        return dict(c.get("bots") or {}), list(c.get("allow") or []), c.get("hosting") is True
     except FileNotFoundError:
-        return {}, []
+        return {}, [], False
     except (OSError, ValueError, TypeError, AttributeError) as e:
         print(f"{CHOICE}: {e}, default rules are used", file=sys.stderr)
-        return {}, []
+        return {}, [], False
+
+def hosting(old):
+    """Blocks servers: networks of hosting companies and clouds. Goes after the search bots, which also live there.
+    The site servers call their own sites (cron, imports), so they are let through."""
+    try:
+        nets = [str(ipaddress.ip_network(n)) for n in HOSTING.read_text().splitlines() if n and n[0] != "#"]
+        if len(nets) < 1000:
+            raise ValueError("too short")
+    except (OSError, ValueError) as e:
+        nets = old.get("deny-hosting")
+        print(f"{HOSTING}: {e}, " + ("the previous list stays" if nets else "hosting networks are NOT blocked"), file=sys.stderr)
+        if not nets:
+            return []
+    own = set()
+    try:
+        for d in json.loads(DOMAINS.read_text()).values():
+            try:
+                own.add(str(ipaddress.ip_network(d.get("ip"))))
+            except ValueError:
+                pass        # a name instead of an address
+    except (OSError, ValueError, AttributeError) as e:
+        print(f"{DOMAINS}: {e}", file=sys.stderr)
+    return ([{"name": "site-servers", "remote_addresses": sorted(own), "action": "ALLOW"}] if own else []) + \
+        [{"name": "deny-hosting", "remote_addresses": nets, "action": "DENY"}]
 
 def own(allow):
     """Own permissions. A path covers itself and everything below it; ".." never matches,
@@ -97,7 +123,7 @@ def known():
         return {}
 
 def build(fetch=ranges):
-    on, allow = choice()
+    on, allow, block = choice()
     bots, failed, old = [{"import": "(data)/common/keep-internet-working.yaml"}] + own(allow), [], known()
     def rule(name, ua, **more):
         if on.get(GROUP.get(name, name), True):
@@ -107,7 +133,7 @@ def build(fetch=ranges):
                 {"name": "deny-ai-training", "user_agent_regex": AI_TRAINING, "action": "DENY"})
     bots.append({"name": "allow-static", "path_regex": STATIC, "action": "ALLOW"})
     bots.append({"name": "allow-dle-min", "path_regex": DLE_MIN, "action": "ALLOW"})
-    checked = []
+    checked, fakes = [], []
     for name, ua, urls in VERIFIED:
         if not on.get(GROUP.get(name, name), True):
             bots.append(rule(name, ua))
@@ -139,11 +165,14 @@ def build(fetch=ranges):
             print(f"cloudflare: the IP list was not downloaded ({e})", file=sys.stderr)
         if cf:
             bots.append({"name": "behind-cloudflare", "user_agent_regex": fake, "remote_addresses": cf, "action": "ALLOW"})
-        bots.append({"name": "fake-bots", "user_agent_regex": fake, "action": "CHALLENGE"})
-    bots += [rule(n, ua) for n, ua in BY_NAME]
-    bots += [{"import": "(data)/bots/_deny-pathological.yaml"},
-             {"name": "check-host", "user_agent_regex": "CheckHost", "action": "ALLOW" if on.get("check-host") else "CHALLENGE"},
-             {"name": "browsers", "user_agent_regex": "Mozilla|Opera", "action": "CHALLENGE"}]
+        fakes = [{"name": "fake-bots", "user_agent_regex": fake, "action": "CHALLENGE"}]
+    social = [rule(n, ua) for n, ua in BY_NAME]
+    checkhost = {"name": "check-host", "user_agent_regex": "CheckHost", "action": "ALLOW" if on.get("check-host") else "CHALLENGE"}
+    servers = hosting(old) if block else []
+    # link previews also come from the cloud; a fake Googlebot from there is blocked, not only checked
+    bots += social + [checkhost] + servers + fakes if servers else fakes + social
+    bots += [{"import": "(data)/bots/_deny-pathological.yaml"}] + ([] if servers else [checkhost])
+    bots += [{"name": "browsers", "user_agent_regex": "Mozilla|Opera", "action": "CHALLENGE"}]
     return {"bots": bots}, failed
 
 def main():
