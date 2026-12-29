@@ -159,6 +159,10 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 - Allowed by name only (can be faked): link previews (Telegram, WhatsApp, Facebook, X, LinkedIn, VK, Odnoklassniki, Discord, Slack, Viber). The `WAF` window marks such bots. DuckDuckGo, Claude and Perplexity are marked too while their IP list cannot be downloaded.
 - Not checked: programs that call themselves neither a browser nor one of these bots, for example `curl` or `python-requests` (the switch `Block scripts and scrapers` below refuses them).
 
+![WAF window: bots, allowed and blocked](docs/waf.png)
+
+*Sample data.*
+
 **Your own rules:** the `WAF` button above the domain list. Every bot above has a switch: on = passes without the check, off = blocked (check-host: off = gets the check). On the second tab, `Your rules`, you can let something of your own through (`Allow`), for example a payment system, a mobile app or an API:
 - **IP** address or range: the most reliable way;
 - **Page**: `/api/` lets through every page that begins with this address;
