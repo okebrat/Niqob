@@ -26,7 +26,7 @@ CHECKED = {210079, 48287, 39494, 211183, 42632, 213520, 43647, 199274, 207713, 5
 # Big networks, also checked by hand: hosting companies that carry traffic of others too
 BIG = {30058, 40065, 13768, 13767, 398465, 979, 62874, 20278, 984, 29222, 906, 138915, 138195, 932, 53356, 397423, 18229, 62610, 18186, 150436, 33425,
        15703, 199610, 50624, 61098, 38719, 26464, 15817, 205275, 202779, 59437, 31673, 20860, 9370,
-       54600, 7684, 9371, 139341, 14492, 131921, 16371, 396986, 7296, 59371, 149981, 215540, 14135, 15598, 48854}
+       54600, 7684, 9371, 139341, 14492, 131921, 16371, 396986, 7296, 59371, 149981, 215540, 14135, 15598, 48854, 17378}
 # Hosting companies that the rules above miss: Linode, Google Cloud and others
 IN = {63949, 396982, 4785, 6698, 9123, 23724, 35048, 43180, 50340, 58461, 135061, 137409, 149020, 197450, 197695, 198610, 210976, 399804}
 
@@ -84,7 +84,7 @@ def main(blocks, vpn, *options):
             m.get("countryCode") not in CAREFUL and not PROVIDER.search(name) and (
                 kind == "hosting" and role == "stub" and not SMALL.search(name) or
                 kind != "isp" and share(v4, other) >= 0.8))
-        if good and "--all" not in options:
+        if good and "--all" not in options and asn not in IN | BIG | CHECKED:
             part, total = covered(v4, before)
             if part < 0.5 and total > (8192 if m.get("countryCode") in CAREFUL else 262144):
                 print(f"New and big, left out until checked by hand: AS{asn} {name}, {m.get('countryCode')}, {total} addresses")
