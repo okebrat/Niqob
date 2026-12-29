@@ -172,11 +172,13 @@ The installer adds rules (refresh: `sudo niqob-bots`):
 
 **Block scripts and scrapers** (the second switch, off by default): Anubis checks only visitors that call themselves a browser, so curl, Python, download programs and scripts pass freely. With this switch they are refused from any address. Search bots, link previews, video and audio files and the site servers still pass. RSS readers, mobile apps, payment systems and monitors need a permission.
 
+**Block visits through a VPN** (the third switch, off by default): refuses known VPN services, Cloudflare WARP, Apple Private Relay and Opera VPN. Real people use them too, on an iPhone sometimes without knowing it, so turn it on only if you need it. No list knows every VPN: small ones and those with home addresses still pass.
+
 **Your own bans:** `Your rules` → `Block`: an IP address, a network (`203.0.113.0/24`) or a bot name (`SemrushBot`). A permission is stronger than a ban of a wider network.
 
 No list stops everything: a bot that runs a real browser on a home or mobile address looks like a person.
 
-The list is the file `hosting.txt`. GitHub rebuilds it from open data every month (`tools/hosting-list.py`), and while the switch is on the server downloads it once a week. A damaged or strange list is not accepted, the present one stays.
+The lists are the files `hosting.txt` and `vpn.txt`. GitHub rebuilds them from open data every month (`tools/hosting-list.py`), and while the switch is on the server downloads its list once a week. A damaged or strange list is not accepted, the present one stays.
 
 The rules apply to every domain with WAF on. They are stored in `/opt/niqob/waf.json`, survive updates and go into the backup. Saving restarts Anubis: sites with WAF may return error 502 for a few seconds. If Anubis does not start with the new rules, the old ones are put back.
 

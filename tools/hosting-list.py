@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds hosting.txt: networks of hosting companies and clouds, where servers live and not people.
+"""Builds hosting.txt (networks of hosting companies and clouds, where servers live and not people) and vpn.txt (VPN services).
   git clone --depth 1 https://github.com/ipverse/as-ip-blocks      (networks and their kinds, CC0)
   git clone --depth 1 https://github.com/X4BNet/lists_vpn          (a second opinion: which networks are hosting, MIT)
   python3 tools/hosting-list.py as-ip-blocks lists_vpn
@@ -36,6 +36,37 @@ OPEN = (8193, 34718, 41202, 31203, 12389, 8402, 8359, 31133, 12958, 9198, 21299,
         3352, 3269, 2856, 6167, 7018, 21928, 20115, 1221, 27699, 8151, 5384, 25019, 5617)
 MUST = (16509, 14618, 396982, 8075, 24940, 16276, 14061, 51167, 20473, 63949, 31898, 9123, 198610, 49505, 200350, 47583, 9009, 45102, 132203)
 
+# VPN services that github.com/X4BNet/lists_vpn does not have or has only in part
+RELAYS = ("104.28.0.0/16", "2a09:bac0::/29",            # Cloudflare WARP
+          "2a02:26f7::/32", "2606:54c0::/32",           # Apple Private Relay, its IPv4 is in the list
+          "77.111.244.0/22")                            # Opera VPN
+
+def vpn_list(vpn, target, owners, control, options):
+    """Known VPN services. A range that is announced by an internet provider of people is left out."""
+    nets, left = [ipaddress.ip_network(n) for n in RELAYS], 0
+    for f in ("ipv4", "ipv6"):
+        for line in (Path(vpn) / f"output/vpn/{f}.txt").read_text().split():
+            n = ipaddress.ip_network(line)
+            kind = next((k for p in range(n.prefixlen, 7, -1) if (k := owners.get((n.version, p, int(n.network_address) >> n.max_prefixlen - p)))), "")
+            if kind == "isp":
+                left += 1
+            else:
+                nets.append(n)
+    out = [n for v in (4, 6) for n in ipaddress.collapse_addresses(x for x in nets if x.version == v)]
+    now, before = spans(out), spans(ipaddress.ip_network(n) for n in target.read_text().splitlines() if n[0] != "#") if target.exists() else []
+    size, was = (sum(b - a + 1 for a, b in x) for x in (now, before))
+    wrong = [f"AS{a}" for a in OPEN if a not in (13335, 36183) and covered(control[a], now)[0] > 0.02]
+    if wrong or len(out) < 5000 or any(n.prefixlen < (12 if n.version == 4 else 19) for n in out) or was and not 0.7 < size / was < 1.4 and "--all" not in options:
+        sys.exit(f"The VPN list looks wrong, not saved: {wrong}, {len(out)} ranges, {was} addresses became {size}")
+    print("VPN:", len(out), "ranges,", size, "IPv4 addresses,", left, "ranges of providers left out")
+    return out
+
+def save(target, out, title):
+    if target.exists() and out == [ipaddress.ip_network(n) for n in target.read_text().splitlines() if n[0] != "#"]:
+        return print(target.name, "is unchanged")
+    target.write_text(f"# {datetime.date.today():%d.%m.%Y}: {title}\n" + "".join(f"{n}\n" for n in out))
+    print(target.name, len(out), "ranges,", target.stat().st_size // 1024, "KB")
+
 def spans(nets):
     return sorted((int(n.network_address), int(n.broadcast_address)) for n in nets if n.version == 4)
 
@@ -69,11 +100,14 @@ def main(blocks, vpn, *options):
             n = ipaddress.ip_network(line.strip())
             other.setdefault(n.prefixlen, set()).add(int(n.network_address))
     known = {int(n) for n in re.findall(r"^AS(\d+)", (Path(vpn) / "input/datacenter/ASN.txt").read_text(), re.M)}
-    nets, count = [], 0
+    nets, count, owners = [], 0, {}
     for f in Path(blocks).glob("as/*/aggregated.json"):
         d = json.loads(f.read_text())
         asn, m = d["asn"], d["metadata"]
         v4 = d["prefixes"].get("ipv4") or []
+        for p in (n for v in d["prefixes"].values() for n in v or []):
+            n = ipaddress.ip_network(p)
+            owners[n.version, n.prefixlen, int(n.network_address) >> n.max_prefixlen - n.prefixlen] = m.get("category") or "?"
         if asn in OPEN or asn in MUST:
             control[asn] = v4
         name, kind, role = f"{m.get('handle') or ''} {m.get('description') or ''}", m.get("category"), m.get("networkRole")
@@ -100,11 +134,9 @@ def main(blocks, vpn, *options):
     size, was = (sum(b - a + 1 for a, b in x) for x in (now, before))
     if wrong or not 0.8 < size / was < 1.25 and "--all" not in options:
         sys.exit(f"Looks wrong, not saved: {wrong}, {was} addresses became {size}")
-    if out == old:
-        return print("Nothing changed")
-    target.write_text(f"# {datetime.date.today():%d.%m.%Y}: {count} hosting companies and clouds. Data: github.com/ipverse/as-ip-blocks (CC0), "
-                      "github.com/X4BNet/lists_vpn (MIT)\n" + "".join(f"{n}\n" for n in out))
-    print(count, "networks,", len(out), "ranges,", target.stat().st_size // 1024, "KB")
+    vpns = vpn_list(vpn, target.with_name("vpn.txt"), owners, control, options)
+    save(target, out, f"{count} hosting companies and clouds. Data: github.com/ipverse/as-ip-blocks (CC0), github.com/X4BNet/lists_vpn (MIT)")
+    save(target.with_name("vpn.txt"), vpns, "VPN services. Data: github.com/X4BNet/lists_vpn (MIT)")
 
 if __name__ == "__main__":
     main(*sys.argv[1:])

@@ -448,6 +448,9 @@ BROWSERS = ("mozilla/5.0 (windows nt 10.0; win64; x64) applewebkit/537.36 (khtml
             "mozilla/5.0 (macintosh; intel mac os x 10_15_7) mozilla/5.0 (x11; linux x86_64; rv:140.0) gecko/20100101 firefox/140.0 "
             "mozilla/5.0 (linux; android 15; k) mozilla/5.0 (compatible; opera")
 
+WAF_BLOCKS = ("hosting", "programs", "vpn")     # serverlar, skriptlar, VPN
+
+
 def waf_entry(kind, value, deny=False):
     """O'z ruxsatini (yoki taqiqini) tekshiradi va bir xil ko'rinishga keltiradi."""
     value = " ".join(str(value or "").split())
@@ -485,7 +488,7 @@ def waf_rules():
     except (OSError, ValueError):
         saved = {}
     return {"bots": {**BOTS, **{k: v for k, v in saved.get("bots", {}).items() if k in BOTS}}, "allow": saved.get("allow", []), "deny": saved.get("deny", []),
-            "hosting": saved.get("hosting") is True, "programs": saved.get("programs") is True}
+            **{k: saved.get(k) is True for k in WAF_BLOCKS}}
 
 def waf_named():
     """Faqat nomiga qarab o'tkaziladigan botlar: IP ro'yxati umuman yo'q yoki shu serverga hali yuklanmagan."""
@@ -514,7 +517,7 @@ def waf_parse(body):
             if r and r not in own[k]:
                 own[k].append(r)
     return {"bots": {k: bool(bots[k]) for k in BOTS if k in bots and bool(bots[k]) != BOTS[k]}, "allow": own["allow"],
-            **({"deny": own["deny"]} if own["deny"] else {}), **{k: True for k in ("hosting", "programs") if body.get(k) is True}}
+            **({"deny": own["deny"]} if own["deny"] else {}), **{k: True for k in WAF_BLOCKS if body.get(k) is True}}
 
 def waf_write(data):
     tmp = WAF_FILE.with_suffix(".tmp")
@@ -1432,7 +1435,7 @@ def restore(body):
 def waf_origins():
     """Serverlar yoki dasturlar to'silgan bo'lsa, sayt turgan yangi server ruxsatlarga qo'shiladi (uning cron'i saytni ochadi)."""
     rules = waf_rules()
-    if (rules["hosting"] or rules["programs"]) and anubis_up():
+    if any(rules[k] for k in WAF_BLOCKS) and anubis_up():
         threading.Thread(target=waf_later, daemon=True).start()
 
 def waf_later():

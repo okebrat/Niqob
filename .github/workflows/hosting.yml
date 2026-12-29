@@ -1,4 +1,4 @@
-# Rebuilds hosting.txt (the list for the WAF switch "Block server and hosting networks") every month
+# Rebuilds hosting.txt and vpn.txt (the lists for the WAF switches) every month
 name: Hosting networks
 on:
   schedule:
@@ -26,9 +26,9 @@ jobs:
           git clone -q --depth 1 https://github.com/X4BNet/lists_vpn vpn
           cd repo
           python3 tools/hosting-list.py ../blocks ../vpn
-          if git diff --quiet hosting.txt; then exit 0; fi
+          if git diff --quiet hosting.txt vpn.txt; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qm "Hosting networks: monthly refresh" hosting.txt
+          git commit -qm "Hosting and VPN networks: monthly refresh" hosting.txt vpn.txt
           git pull -q --rebase
           git push -q

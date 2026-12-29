@@ -8,8 +8,9 @@ POLICY = Path(os.getenv("POLICY_PATH", "/etc/anubis/panel-policy.yaml"))
 ENV = Path(os.getenv("ANUBIS_ENV", "/etc/anubis/panel.env"))
 CHOICE = Path(os.getenv("RULES_PATH", "/opt/niqob/waf.json"))     # written by the panel ("WAF" button)
 DOMAINS = Path(os.getenv("DOMAINS_PATH", "/opt/niqob/domains.json"))
-HOSTING = Path(os.getenv("HOSTING_PATH", "/opt/niqob/hosting.txt"))  # networks of hosting companies, made by tools/hosting-list.py
-HOSTING_URL = os.getenv("HOSTING_URL", "https://api.github.com/repos/okebrat/Niqob/contents/hosting.txt")   # rebuilt every month
+# Networks of hosting companies and of VPN services: made by tools/hosting-list.py, rebuilt every month on GitHub
+LISTS = {k: (Path(os.getenv(f"{k.upper()}_PATH", f"/opt/niqob/{k}.txt")),
+             os.getenv(f"{k.upper()}_URL", f"https://api.github.com/repos/okebrat/Niqob/contents/{k}.txt")) for k in ("hosting", "vpn")}
 G = "https://developers.google.com/static/crawling/ipranges/common-crawlers.json"
 
 # name, User-Agent, official IP lists
@@ -74,10 +75,10 @@ def ranges(url):
     return sorted(out)      # stable order, so that unchanged lists compare equal
 
 def choice():
-    """Choice made in the panel: {"bots": {id: bool}, "allow": [{"type", "value"}], "deny": [...], "hosting": bool, "programs": bool}."""
+    """Choice made in the panel: {"bots": {id: bool}, "allow": [{"type", "value"}], "deny": [...], "hosting": bool, "programs": bool, "vpn": bool}."""
     try:
         c = json.loads(CHOICE.read_text())
-        return dict(c.get("bots") or {}), list(c.get("allow") or []), list(c.get("deny") or []), {k for k in ("hosting", "programs") if c.get(k) is True}
+        return dict(c.get("bots") or {}), list(c.get("allow") or []), list(c.get("deny") or []), {k for k in ("hosting", "programs", "vpn") if c.get(k) is True}
     except FileNotFoundError:
         return {}, [], [], set()
     except (OSError, ValueError, TypeError, AttributeError) as e:
@@ -90,16 +91,17 @@ def networks(text):
         raise ValueError("too short")
     return nets
 
-def refresh_hosting():
+def refresh(kind):
     """Once a week takes the fresh list, without waiting for a panel update. A damaged or strange one is not accepted."""
+    path, url = LISTS[kind]
     try:
-        if abs(time.time() - HOSTING.stat().st_mtime) < 6 * 86400:
+        if abs(time.time() - path.stat().st_mtime) < 6 * 86400:
             return
-        have = networks(HOSTING.read_text())
+        have = networks(path.read_text())
     except (OSError, ValueError):
         have = None
     try:
-        req = urllib.request.Request(HOSTING_URL, headers={"User-Agent": "niqob/1.0", "Accept": "application/vnd.github.raw+json"})
+        req = urllib.request.Request(url, headers={"User-Agent": "niqob/1.0", "Accept": "application/vnd.github.raw+json"})
         with urllib.request.urlopen(req, timeout=10) as r:
             text = r.read(10_000_000).decode()
         nets = networks(text)
@@ -108,21 +110,22 @@ def refresh_hosting():
             raise ValueError("too wide")
         if have and not (0.5 < len(nets) / len(have) < 2 and 0.5 < size(nets) / size(have) < 2):
             raise ValueError("differs too much from the present one")
-        tmp = HOSTING.with_suffix(".new")
+        tmp = path.with_suffix(".new")
         tmp.write_text(text)
-        os.replace(tmp, HOSTING)
-        print("Hosting networks:", len(nets), "ranges" if nets != have else "ranges, unchanged")
+        os.replace(tmp, path)
+        print(f"{kind} networks:", len(nets), "ranges" if nets != have else "ranges, unchanged")
     except Exception as e:
-        print(f"{HOSTING_URL}: {e}, the present list of hosting networks stays", file=sys.stderr)
+        print(f"{url}: {e}, the present list stays", file=sys.stderr)
 
-def hosting(old):
-    """Networks of hosting companies and clouds, where servers live."""
+def listed(kind, old):
+    """The rule that refuses all networks of the list."""
+    path = LISTS[kind][0]
     try:
-        nets = [str(n) for n in networks(HOSTING.read_text())]
+        nets = [str(n) for n in networks(path.read_text())]
     except (OSError, ValueError) as e:
-        nets = old.get("deny-hosting")
-        print(f"{HOSTING}: {e}, " + ("the previous list stays" if nets else "hosting networks are NOT blocked"), file=sys.stderr)
-    return [{"name": "deny-hosting", "remote_addresses": nets, "action": "DENY"}] if nets else []
+        nets = old.get(f"deny-{kind}")
+        print(f"{path}: {e}, " + ("the previous list stays" if nets else f"{kind} networks are NOT blocked"), file=sys.stderr)
+    return [{"name": f"deny-{kind}", "remote_addresses": nets, "action": "DENY"}] if nets else []
 
 def site_servers():
     """The site servers call their own sites (cron, imports), so they are let through."""
@@ -205,7 +208,7 @@ def build(fetch=ranges):
     social = [rule(n, ua) for n, ua in BY_NAME]
     checkhost = {"name": "check-host", "user_agent_regex": "CheckHost", "action": "ALLOW" if on.get("check-host") else "CHALLENGE"}
     if block:       # link previews also come from the cloud; a fake Googlebot from there is blocked, not only checked
-        bots += social + [checkhost] + site_servers() + (hosting(old) if "hosting" in block else []) + fakes
+        bots += social + [checkhost] + site_servers() + [r for k in LISTS if k in block for r in listed(k, old)] + fakes
     else:
         bots += fakes + social
     bots += [{"import": "(data)/bots/_deny-pathological.yaml"}] + ([] if block else [checkhost])
@@ -215,8 +218,9 @@ def build(fetch=ranges):
     return {"bots": bots}, failed
 
 def main():
-    if "hosting" in choice()[3]:
-        refresh_hosting()
+    for kind in LISTS:
+        if kind in choice()[3]:
+            refresh(kind)
     policy, failed = build()
     if failed:      # never apply partial rules that could block bots: keep the old ones
         sys.exit("Could not download IP lists, nothing changed:\n" + "\n".join(failed))
