@@ -249,3 +249,5 @@ Caddy and Anubis stay installed; remove them with `apt remove` if you don't need
 
 ## License
 MIT
+
+Author: [okebrat](https://github.com/okebrat)
